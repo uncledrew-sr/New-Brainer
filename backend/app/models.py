@@ -118,6 +118,16 @@ class Decision(Base):
     __table_args__ = (ForeignKeyConstraint(["owner_id", "run_id"], ["runs.owner_id", "runs.id"]), ForeignKeyConstraint(["owner_id", "evidence_id"], ["evidence.owner_id", "evidence.id"]), ForeignKeyConstraint(["owner_id", "memory_id"], ["memories.owner_id", "memories.id"]))
 
 
+class UserSession(Base):
+    __tablename__ = "user_sessions"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("profiles.owner_id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    user_agent: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    __table_args__ = (ForeignKeyConstraint(["owner_id"], ["profiles.owner_id"]),)
+
+
 if engine.dialect.name == "sqlite":
     @event.listens_for(engine, "connect")
     def enable_foreign_keys(connection, record):

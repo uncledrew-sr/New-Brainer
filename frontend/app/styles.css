@@ -37,3 +37,45 @@ button, input, textarea { font: inherit; }
 .settings-stack { display: grid; gap: 20px; max-width: 710px; }.settings-card { padding: 20px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); }.settings-card h2 { font-size: 15px; margin: 0 0 6px; }.settings-card h2 small { color: var(--link); border: 1px solid var(--border); padding: 4px 8px; font-size: 11px; }.settings-card p { margin: 0 0 18px; color: var(--secondary); font-size: 14px; }.settings-card>label:not(.setting-row):not(.radio-row) { display: grid; gap: 8px; color: var(--secondary); font-size: 12px; }.settings-card>label>input:not([type]) { height: 36px; background: var(--canvas); border: 1px solid var(--border); border-radius: 8px; padding: 0 12px; color: var(--primary); }.settings-card>button { display: block; margin: 14px 0 0 auto; }.setting-row { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); padding: 13px 0; font-size: 13px; }.setting-row small { display: block; color: var(--secondary); margin-top: 5px; }.setting-row input,.radio-row input { accent-color: var(--accent); }.radio-row { display: flex; gap: 12px; align-items: center; padding: 16px; border: 1px solid var(--border); border-radius: 8px; margin-top: 10px; font-size: 13px; }.radio-row.disabled { color: var(--secondary); }.settings-card button:disabled { opacity: .5; cursor: default; }
 .command-body { padding: 20px 24px; display: grid; gap: 6px; }.command-body input { background: var(--canvas); border: 1px solid #646880; border-radius: 8px; color: var(--primary); padding: 10px 12px; outline: none; font-size: 14px; }.command-body small { color: var(--secondary); font-size: 11px; margin: 10px 0 2px; }.command-body button { background: transparent; color: var(--primary); border: 1px solid transparent; padding: 10px 12px; border-radius: 8px; text-align: left; cursor: pointer; }.command-body button:hover,.command-body button:focus { border-color: #646880; background: var(--surface-2); }.command-footer { border-top: 1px solid var(--border); padding: 13px 20px; display: flex; justify-content: space-between; color: var(--secondary); font-size: 11px; }.activity-row { width: 100%; border: 0; background: transparent; color: var(--primary); text-align: left; cursor: pointer; }.activity-list { max-height: 140px; overflow: auto; color: var(--secondary); font-size: 12px; }
 @media (max-width: 1150px) { .main-content { padding-left: 24px; padding-right: 24px; }.mode-switch { right: 24px; }.brain-layout { grid-template-columns: minmax(280px, 388px) minmax(360px, 1fr); gap: 24px; } }
+
+/* Authentication and Session UI */
+.topbar-actions { display: flex; align-items: center; gap: 12px; }
+.user-badge-group { display: flex; align-items: center; gap: 8px; }
+.user-pill { display: flex; align-items: center; gap: 6px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 20px; padding: 6px 12px; font-size: 12px; color: var(--primary); font-weight: 500; }
+.user-icon { font-size: 13px; }
+.auth-btn { border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; font-size: 12px; cursor: pointer; transition: all .15s ease; display: inline-flex; align-items: center; gap: 6px; }
+.login-btn { background: var(--surface-2); color: var(--link); border-color: rgba(184, 194, 255, 0.25); font-weight: 600; }
+.login-btn:hover { background: var(--border); border-color: var(--link); }
+.logout-btn { background: transparent; color: var(--secondary); font-size: 11px; }
+.logout-btn:hover { color: #ffb0aa; border-color: rgba(255, 84, 73, 0.4); }
+
+/* Auth Dialog Modal */
+.auth-dialog { width: 480px; max-width: calc(100vw - 32px); }
+.auth-modal-body { padding: 24px; display: grid; gap: 18px; }
+.auth-desc { margin: 0; color: var(--secondary); font-size: 13px; line-height: 20px; }
+.auth-error-msg { background: rgba(255, 84, 73, 0.1); border: 1px solid #ff5449; color: #ffb0aa; padding: 10px 14px; border-radius: 8px; font-size: 12px; line-height: 18px; }
+.auth-input-group { display: grid; gap: 8px; }
+.auth-input-group label { font-size: 12px; color: var(--link); font-weight: 500; }
+.auth-input-group input { height: 40px; background: var(--canvas); border: 1px solid var(--border); border-radius: 8px; padding: 0 14px; color: var(--primary); font-size: 14px; outline: none; }
+.auth-input-group input:focus { border-color: var(--accent); }
+.auth-quick-select { display: grid; gap: 8px; }
+.auth-quick-select small { color: var(--secondary); font-size: 11px; }
+.quick-user-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.quick-user-chips button { background: var(--surface-2); border: 1px solid var(--border); color: var(--primary); border-radius: 14px; padding: 4px 10px; font-size: 11px; cursor: pointer; transition: background .15s; }
+.quick-user-chips button:hover { border-color: var(--link); color: var(--link); }
+.auth-modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px; }
+.btn-cancel { background: transparent; border: 1px solid var(--border); color: var(--secondary); border-radius: 8px; padding: 8px 16px; font-size: 12px; cursor: pointer; }
+.btn-cancel:hover { color: var(--primary); background: var(--surface-2); }
+.btn-submit { background: var(--accent); border: 0; color: #04002f; border-radius: 8px; padding: 8px 18px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.btn-submit:disabled, .btn-cancel:disabled { opacity: 0.5; cursor: default; }
+
+/* Account Card in Settings */
+.account-card { margin-bottom: 24px; }
+.account-info-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.account-info-header h2 { margin: 0; font-size: 16px; }
+.session-tag { font-size: 11px; padding: 3px 8px; border-radius: 10px; background: var(--surface-2); color: var(--link); border: 1px solid var(--border); }
+.account-info-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; gap: 16px; }
+.account-user-id { display: block; font-size: 16px; color: var(--primary); margin: 4px 0 6px; font-family: ui-monospace, monospace; }
+.session-status { display: block; font-size: 12px; color: var(--secondary); }
+.account-actions button { border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--primary); padding: 8px 14px; font-size: 12px; cursor: pointer; }
+.account-actions button.primary { background: var(--accent); color: #04002f; font-weight: 600; border-color: transparent; }

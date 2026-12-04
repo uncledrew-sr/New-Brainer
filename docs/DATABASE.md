@@ -2,7 +2,15 @@
 
 ## 2026-12-04 구현과 마이그레이션
 
-ORM은 backend/app/models.py에 위치한다. 시작 시 자동 create_all 대신 루트에서 `.venv/bin/alembic upgrade head`로 초기화·업그레이드한다. 001_ownership은 기존 자식 행의 소유자를 역산하고 사용자 복합 외래 키와 부모 고유 제약을 추가한다. 고아·교차 사용자 참조가 있으면 실패하며 데이터를 삭제하지 않는다. SQLite 배치 변경은 명시적 트랜잭션 안에서 수행하고 커밋 전 foreign_key_check를 실행한다. 002_call_links는 활동의 호출·부모 호출 ID를 추가한다.
+ORM은 backend/app/models.py에 위치한다. 시작 시 자동 create_all 대신 루트에서 `.venv/bin/alembic upgrade head`로 초기화·업그레이드한다. 001_ownership은 기존 자식 행의 소유자를 역산하고 사용자 복합 외래 키와 부모 고유 제약을 추가한다. 고아·교차 사용자 참조가 있으면 실패하며 데이터를 삭제하지 않는다. SQLite 배치 변경은 명시적 트랜잭션 안에서 수행하고 커밋 전 foreign_key_check를 실행한다. 002_call_links는 활동의 호출·부모 호출 ID를 추가한다. 003_user_sessions는 다중 사용자를 위한 인증 토큰 테이블(`user_sessions`)을 추가한다.
+
+### GCP Cloud SQL for PostgreSQL 프로비저닝 (2026-12-05)
+
+- 인스턴스: `new-brainer-db` (GCP `iceu-702`, 리전 `asia-northeast3`)
+- 스펙: PostgreSQL 16 Enterprise Edition, `db-f1-micro` (공유 vCPU 1, 0.614 GB RAM), SSD 10GB, Single Zone, 자동 스토리지 확장 비활성화 (최소 비용 최적화).
+- 연결 방식: Cloud Run 내장 Cloud SQL Auth Proxy (`--add-cloudsql-instances`)를 통한 Unix Domain Socket 연결.
+- 자격 증명 관리: GCP Secret Manager `new-brainer-db-url` (`postgresql+psycopg://...`) 마운트.
+- 데이터 이관: 로컬 SQLite(`new_brainer.db`)에 누적되었던 profiles(13), sources(13), evidence(6), runs(13), run_events(51), memories(1), decisions(7), user_sessions(19) 등 9개 테이블 전체 데이터를 Cloud SQL로 100% 마이그레이션 완료.
 
 실행 접수와 모델 실행, 최종 저장은 별도 트랜잭션이다. 실제 활동은 짧은 독립 트랜잭션으로 보존하고 실행 행 잠금으로 seq를 할당한다. 최종 저장은 실행 행과 사용자 프로필을 잠근 후 동일 자료·버전을 재확인해 중복을 제외한다. 기억·근거 연결·판정·최종 실행 상태는 함께 커밋한다. 모델·외부 조회 중 이 잠금을 유지하지 않는다.
 

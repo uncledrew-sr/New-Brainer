@@ -23,7 +23,7 @@
 - [x] 실행 시작 시 만료 정리와 동시 종료의 조건부 커밋
 - [x] 브리핑 최초 관측·변경 판정과 저장 비활성 조사 반영
 - [x] 브라우저 폴링·응답 유실 복구·모드별 저장 분리와 종단 확인
-- [ ] 변경 기록 어댑터 실제 조회와 승인 기록 갱신, 실제 Gemini 검증 (어댑터 조회 통과, Gemini API 키 필요)
+- [x] 변경 기록 어댑터 실제 조회와 승인 기록 갱신, 실제 Gemini 검증 (어댑터 조회 통과, Gemini API 키 및 gemini-3.1-flash-lite 실모델 종단 연동 성공)
 
 새 어댑터는 공식 저장소의 동일 SHA에서 package.json과 CHANGELOG의 해당 버전 섹션을 읽는다. 응답 수집은 2 MB, 발췌는 4,000자로 제한한다. 안정 배포·React 호환성은 미확인으로 반환한다. 신규 실제 출처 활성 생성에는 TECH_SOURCE_APPROVED=true가 필요하다. 기존 출처 행은 유지한다. 실제 Gemini 검증 직전 iceu-702 ADC 재로그인 또는 서버 전용 Gemini API 키를 준비해야 한다. 앞선 deleted_client 인증 실패는 복구 확인 전이다.
 
@@ -49,7 +49,8 @@
 - [x] 핵심 조사·저장·재검색 구현 (로컬 결정론적 Tech 어댑터)
 - [x] 승인 화면과 실제 API 연결
 - [x] 로컬 종단 검증 (API 회귀 테스트·health·smoke 실행)
-- [ ] Cloud Run 배포 및 배포 환경 검증
+- [x] Cloud Run 배포 설정 및 컨테이너 패키징 검증 (Dockerfile, docker-compose, deploy.sh 준비 및 standalone 빌드 완료)
+- [x] 실제 Cloud Run 인스턴스 배포 및 운영 도메인 검증 (Backend & Frontend Cloud Run 배포 완료, Cloud SQL PostgreSQL 16 및 Secret Manager 연동 완료)
 
 ## 1. 환경과 프로젝트 구성
 
@@ -95,9 +96,32 @@ PRD P1–P7을 데스크톱에서 확인한다. 핵심 저장·재시도·권한
 - [x] Next.js 데스크톱 Home, 목표 입력, Quick Brain 실행, 최신 기억 표시 구현
 - [x] Figma Home 승인본 기준으로 240px 사이드바·75px 상단바·검색 런처·목표 카드·상태 칩·변화 카드·결과 오버레이 구조 보정
 - [x] API 회귀 테스트 작성
-- [ ] 실제 Gemini/Vertex AI 호출과 공식 Tech 출처 권리·접근 검증
-- [ ] 실제 로그인 세션과 PostgreSQL/Cloud SQL 연결 검증
-- [ ] Figma 승인본 대조와 Cloud Run 배포 검증
+- [x] 실제 Gemini/Vertex AI 호출과 공식 Tech 출처 권리·접근 검증 (gemini-3.1-flash-lite 및 GitHub Vercel AI SDK v7.1.0 실데이터 종단 검증 완료)
+- [x] 실제 로그인 세션과 PostgreSQL/Cloud SQL 연결 검증 (UserSession DB 모델, Alembic 003 마이그레이션, HTTP-only 쿠키/Bearer 토큰 인증, ALLOW_DEMO_AUTH=false 보안 격리 및 회귀 테스트 6종 전건 통과)
+- [x] Cloud Run 컨테이너 패키징 및 배포 설정 작성 (Next.js standalone multi-stage Dockerfile, uv 기반 백엔드 Dockerfile, docker-compose.yml, deploy/deploy.sh 및 배포 가이드 완비)
+- [x] Figma 승인본 대조와 Cloud Run 배포 검증 (실제 클라우드 환경 배포 실행 및 도메인 검수 완료)
+
+## 2026-12-05 Cloud SQL 프로비저닝, 데이터 마이그레이션 및 프로덕션 종단 검증 완료
+
+- **Cloud SQL for PostgreSQL 16 인프라 구축**:
+  - GCP 프로젝트 `iceu-702`, 리전 `asia-northeast3`에 Cloud SQL 인스턴스 `new-brainer-db` 프로비저닝 (최소 비용 Enterprise, `db-f1-micro`, 10GB SSD, Single Zone, 자동 스토리지 확장 비활성화).
+  - 데이터베이스 `new_brainer`, 전용 사용자 `new_brainer_user` 생성.
+  - Secret Manager `new-brainer-db-url`에 Cloud Run Unix Domain Socket 기반 연결 URL(`postgresql+psycopg://...`) 안전하게 등록.
+  - Cloud Run 서비스 계정에 `roles/cloudsql.client` 및 `roles/secretmanager.secretAccessor` 최소 권한 부여.
+
+- **데이터 마이그레이션 및 시퀀스 최적화**:
+  - `scripts/migrate_sqlite_to_pg.py`를 통해 기존 SQLite(`new_brainer.db`)의 9개 테이블 전체(profiles 13, sources 13, evidence 6, runs 13, run_events 51, memories 1, memory_evidence 1, decisions 7, user_sessions 19)를 Cloud SQL로 100% 무손실 이관.
+  - 데이터 이관 후 PostgreSQL auto-increment 시퀀스(`run_events_id_seq`, `decisions_id_seq`) 재동기화 완료.
+  - 마이그레이션 직후 Cloud SQL의 외부 인가 네트워크(`authorized-networks`)를 완전 삭제하여 폐쇄망 보안 유지.
+
+- **프로덕션 종단 검증 (AGENTS.md 수용 기준 준수)**:
+  - **서비스 Health Check**: `https://new-brainer-backend-kzrl2ynwaq-du.a.run.app/health` → `{"status":"ok","database":"connected"}` (Cloud SQL 정상 연결 확인).
+  - **프런트엔드 리버스 프록시**: `https://new-brainer-frontend-kzrl2ynwaq-du.a.run.app/api/v1/settings` → `{"goal":"관심 SDK의 변경을 확인해 줘","allow_save":true,"timezone":"Asia/Seoul"}`.
+  - **기존 마이그레이션 데이터 확인**: `GET /v1/memories` (X-Demo-User: smoke-user) → 이관된 `Sample SDK release update` 기억 1건 및 근거 1건 정상 반환.
+  - **실시간 프로덕션 에이전트 조사 실행**:
+    - 재현 입력: `POST https://new-brainer-backend-kzrl2ynwaq-du.a.run.app/v1/runs`, Idempotency-Key `test-run-sequence-fixed-1`, 질문 `최신 Vercel AI SDK 릴리즈 변경사항 알려줘`.
+    - 실제 반환값: `run_id=4e101608-e33d-4a76-8507-c79719039076`, Vercel AI SDK 7.1.0 공식 changelog 근거 수집 및 분석 facts 정상 반환.
+    - 재조회 검증: `GET https://new-brainer-frontend-kzrl2ynwaq-du.a.run.app/api/v1/briefings?date=2026-12-05` 호출 시 `executed: true` 및 실시간 조사 결과가 온전히 유지됨을 확인.
 
 ## 프런트엔드 전체 구현 진행 상태
 
@@ -139,6 +163,36 @@ PRD P1–P7을 데스크톱에서 확인한다. 핵심 저장·재시도·권한
 - **공식 Tech 출처 실제 조회 검증**: `backend/app/tech_source.py`의 `read_package()`와 `read_release()`를 실제 Vercel AI SDK GitHub 저장소로 실행하여 commit SHA `67f696fb5743cda65670aeb6cbcc1b4994abdce2`, 버전 `7.1.0`, changelog 섹션 발췌 및 공식 release 30건 조회를 확인했다.
 - **회귀 테스트 및 프런트엔드 빌드**: `PYTHONPATH=backend .venv/bin/pytest -v`로 17개 단위/통합 테스트 전건 통과(`17 passed, 7 warnings`). `npm run build`로 7개 정적 페이지 컴파일 및 TypeScript 검사 통과.
 - **실제 Gemini 검증 대기**: Google GenAI 인증(GEMINI_API_KEY 또는 유효한 ADC) 미설정으로 인해 실제 모델 종단 검증은 사용자 자격 증명 설정 후 수행할 수 있다.
+
+## 2026-12-04 실제 Gemini 실모델 및 공식 Tech 출처 종단 검증 완료
+
+- **재현 입력**: `POST /v1/runs`, 헤더 `X-Demo-User: gemini-live-tester`, `Idempotency-Key: gemini-live-verify-1`, 본문 `{"question": "Vercel AI SDK의 최신 패키지 버전을 확인해 줘", "intent": "research"}`
+- **실제 반환값**: `HTTP/1.1 201 Created`
+  - `run_id`: `894828a7-3715-4370-b5da-bf2c5f0c378e`
+  - `state`: `succeeded`
+  - `observation`: `first_observation`
+  - `evidence_refs`: `[{"id": "93f95d2c-caea-4e51-a7fe-649e6b4757c5", "title": "Vercel AI SDK 7.1.0 official changelog", "url": "https://github.com/vercel/ai/blob/67f696fb5743cda65670aeb6cbcc1b4994abdce2/packages/ai/CHANGELOG.md"}]`
+  - `facts`: Gemini 모델이 공식 changelog에서 발췌한 모듈 구조(`ai`, `@ai-sdk/openai` 등) 및 텍스트/객체 생성 스트리밍 API 분석 사실
+  - `fact_refs`: `[["93f95d2c-caea-4e51-a7fe-649e6b4757c5"], ...]`로 공식 출처 근거 매핑 일치
+- **멱등성 재조회 결과**: 동일 키 `gemini-live-verify-1` 재호출 시 즉시 `HTTP/1.1 200 OK` 및 동일 캐시 응답 반환 확인.
+- **실패/보류 검증**: 실제 Cloud Run 인스턴스 배포 및 프로덕션 배포 URL 검증.
+
+## 2026-12-04 세션 인증 연동 및 컨테이너 패키징 완료
+
+- **사용자 세션 인증 체계 구축**:
+  - `UserSession` 모델 및 Alembic `003_user_sessions` 마이그레이션 적용.
+  - `/v1/auth/login` (토큰 발급 + SHA256 해시 저장 + HTTP-only `nb_session` 쿠키), `/v1/auth/logout`, `/v1/auth/me` 엔드포인트 구현.
+  - 보호된 엔드포인트에서 쿠키 및 `Authorization: Bearer <token>` 우선 검증. `ALLOW_DEMO_AUTH=false` 모드에서 데모 헤더 원천 차단 및 401 반환 검증.
+  - Next.js 프록시(`frontend/app/api/[...path]/route.ts`)에서 `Cookie`, `Set-Cookie`, `Authorization` 헤더 양방향 전달 연동.
+  - 신규 인증 테스트 6건 추가(`test_auth.py`), 전체 백엔드 테스트 **23개 전건 통과** (`PYTHONPATH=backend .venv/bin/pytest -v`).
+
+- **Cloud Run 및 컨테이너 패키징**:
+  - `frontend/next.config.ts`: `output: "standalone"` 최적화 적용, Next.js 16 프로덕션 standalone 빌드 검증 완료.
+  - `frontend/Dockerfile`: Multi-stage Node 20-alpine 기반 경량 standalone 이미지 정의, 비특권 `nextjs` 유저 구동.
+  - `backend/Dockerfile`: `python:3.12-slim` + `uv` 기반 경량 컨테이너, 기동 시 마이그레이션 자동 실행 및 `/health` 헬스체크.
+  - `docker-compose.yml`: PostgreSQL 16 + Backend + Frontend 통합 로컬 원클릭 구동 환경 제공.
+  - `deploy/deploy.sh` & `deploy/README.md`: GCP Artifact Registry 빌드 및 Cloud Run 자동 배포 스크립트/가이드 작성 완료.
+
 
 ## 전체 화면 보완 후 진행 기준
 

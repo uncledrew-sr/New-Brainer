@@ -1,8 +1,19 @@
 from __future__ import annotations
 
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+
+env_path = Path(__file__).resolve().parent.parent / ".env"
+if env_path.is_file():
+    load_dotenv(env_path)
+if os.getenv("GOOGLE_API_KEY") and not os.getenv("GEMINI_API_KEY"):
+    os.environ["GEMINI_API_KEY"] = os.environ["GOOGLE_API_KEY"]
+
 import hashlib
 import json
 import os
+import secrets
 import uuid
 import asyncio
 import re
@@ -12,7 +23,7 @@ from zoneinfo import ZoneInfo
 from enum import Enum
 from typing import Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response, status
+from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
 from sqlalchemy.exc import IntegrityError
 from .tech_source import SOURCE_PAGE
 from pydantic import BaseModel, Field, model_validator
@@ -21,7 +32,7 @@ from sqlalchemy.pool import StaticPool
 from sqlalchemy.orm import Session
 
 
-from .models import Base, Profile, Source, Evidence, Run, RunEvent, Memory, MemoryEvidence, Decision, engine, SessionLocal
+from .models import Base, Profile, Source, Evidence, Run, RunEvent, Memory, MemoryEvidence, Decision, UserSession, engine, SessionLocal
 
 
 class Intent(str, Enum):
@@ -65,8 +76,30 @@ class RunResponse(BaseModel):
     memory_refs: list[dict[str, Any]]
 
 
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=128)
+    password: str | None = Field(default=None, max_length=128)
+
+
+class AuthResponse(BaseModel):
+    user_id: str
+    goal: str
+    allow_save: bool
+    token: str
+    expires_at: str
+
+
+class UserMeResponse(BaseModel):
+    user_id: str
+    goal: str
+    allow_save: bool
+    timezone: str
+    is_authenticated: bool = False
+
+
 @asynccontextmanager
 async def lifespan(app):
+    Base.metadata.create_all(bind=engine)
     with SessionLocal() as session:
         expire_runs(session)
     yield
@@ -84,9 +117,42 @@ def db() -> Session:
         yield session
 
 
-def owner_id(x_demo_user: str | None = Header(default=None)) -> str:
+def as_utc(dt: datetime | str | None) -> datetime | None:
+    if dt is None:
+        return None
+    if isinstance(dt, str):
+        dt = datetime.fromisoformat(dt)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def extract_token(authorization: str | None, nb_session: str | None) -> str | None:
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization[7:].strip()
+        if token:
+            return token
+    if nb_session:
+        return nb_session
+    return None
+
+
+def owner_id(
+    authorization: str | None = Header(default=None),
+    x_demo_user: str | None = Header(default=None),
+    nb_session: str | None = Cookie(default=None),
+    session: Session = Depends(db),
+) -> str:
+    token = extract_token(authorization, nb_session)
+    if token:
+        token_hash = hashlib.sha256(token.encode()).hexdigest()
+        user_session = session.get(UserSession, token_hash)
+        if user_session and as_utc(user_session.expires_at) > now():
+            return user_session.owner_id
+        raise HTTPException(401, detail={"code": "authentication_required", "message": "유효하지 않거나 만료된 세션입니다."})
+
     if os.getenv("ALLOW_DEMO_AUTH") != "true":
-        raise HTTPException(401, detail={"code": "authentication_required"})
+        raise HTTPException(401, detail={"code": "authentication_required", "message": "로그인이 필요합니다."})
     owner = x_demo_user or os.getenv("DEFAULT_DEMO_USER", "demo-user")
     if len(owner) > 128:
         raise HTTPException(422, detail={"code": "invalid_development_user"})
@@ -306,6 +372,81 @@ def persist_result(session, run, payload, profile, source, evidence_data, analys
     return RunResponse(run_id=run.id, state=run.state, result=result, evidence_refs=[{"id": evidence.id, "title": evidence.title, "url": evidence.canonical_url, "published_at": evidence.published_at, "fetched_at": evidence.fetched_at.isoformat()}], memory_refs=memory_refs)
 
 
+@app.post("/v1/auth/login", response_model=AuthResponse)
+def login(payload: LoginRequest, response: Response, session: Session = Depends(db)) -> AuthResponse:
+    owner = payload.username.strip()
+    profile = ensure_profile(session, owner)
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+    expires_at = now() + timedelta(days=30)
+    user_session = UserSession(
+        id=token_hash,
+        owner_id=profile.owner_id,
+        created_at=now(),
+        expires_at=expires_at,
+    )
+    session.add(user_session)
+    session.commit()
+    response.set_cookie(
+        key="nb_session",
+        value=raw_token,
+        httponly=True,
+        samesite="lax",
+        max_age=30 * 86400,
+        secure=os.getenv("COOKIE_SECURE", "false") == "true",
+        path="/",
+    )
+    return AuthResponse(
+        user_id=profile.owner_id,
+        goal=profile.goal,
+        allow_save=profile.allow_save,
+        token=raw_token,
+        expires_at=expires_at.isoformat(),
+    )
+
+
+@app.post("/v1/auth/logout")
+def logout(
+    response: Response,
+    authorization: str | None = Header(default=None),
+    nb_session: str | None = Cookie(default=None),
+    session: Session = Depends(db),
+) -> dict[str, str]:
+    token = extract_token(authorization, nb_session)
+    if token:
+        token_hash = hashlib.sha256(token.encode()).hexdigest()
+        existing = session.get(UserSession, token_hash)
+        if existing:
+            session.delete(existing)
+            session.commit()
+    response.delete_cookie(key="nb_session", path="/")
+    return {"status": "ok"}
+
+
+@app.get("/v1/auth/me", response_model=UserMeResponse)
+def get_me(
+    authorization: str | None = Header(default=None),
+    nb_session: str | None = Cookie(default=None),
+    owner: str = Depends(owner_id),
+    session: Session = Depends(db),
+) -> UserMeResponse:
+    token = extract_token(authorization, nb_session)
+    is_auth = False
+    if token:
+        token_hash = hashlib.sha256(token.encode()).hexdigest()
+        user_session = session.get(UserSession, token_hash)
+        if user_session and as_utc(user_session.expires_at) > now():
+            is_auth = True
+    profile = ensure_profile(session, owner)
+    return UserMeResponse(
+        user_id=profile.owner_id,
+        goal=profile.goal,
+        allow_save=profile.allow_save,
+        timezone=profile.timezone,
+        is_authenticated=is_auth,
+    )
+
+
 @app.get("/health")
 def health(session: Session = Depends(db)) -> dict[str, str]:
     session.scalar(select(Profile.owner_id).limit(1))
@@ -365,7 +506,9 @@ def create_run(payload: RunRequest, response: Response, idempotency_key: str | N
         run.result_json = json.dumps({**result.result, "evidence_refs": result.evidence_refs, "memory_refs": result.memory_refs}, ensure_ascii=False)
         session.commit()
         return result
-    except Exception:
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
         session.rollback()
         run = session.get(Run, run.id)
         stored = json.loads(run.result_json)
@@ -410,7 +553,9 @@ def retry_save(run_id: str, owner: str = Depends(owner_id), session: Session = D
         run.result_json = json.dumps({**result.result, "evidence_refs": result.evidence_refs, "memory_refs": result.memory_refs}, ensure_ascii=False)
         session.commit()
         return result
-    except Exception:
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
         session.rollback()
         raise HTTPException(503, detail={"code": "storage_failed", "run_id": run_id, "retryable": True})
 

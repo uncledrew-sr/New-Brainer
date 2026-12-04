@@ -40,6 +40,16 @@ npm run dev
 
 기본 로컬 저장소는 `new_brainer.db`이며 PostgreSQL을 사용하려면 `DATABASE_URL`을 설정한다. 개발 세션은 `X-Demo-User` 헤더로 식별한다. `TECH_SOURCE_URL`은 권리와 접근을 확인한 출처만 설정한다.
 
+## 컨테이너 및 프로덕션 배포
+
+Docker Compose 로컬 실행 및 Google Cloud Run / Cloud SQL 배포 가이드는 [deploy/README.md](deploy/README.md)에 상세히 기술되어 있다.
+- **로컬 전체 스택 실행**: `docker compose up -d --build`
+- **Cloud Run & Cloud SQL 프로덕션 배포**: `GCP_PROJECT_ID="iceu-702" GCP_REGION="asia-northeast3" ./deploy/deploy.sh`
+  - Cloud Run 백엔드 컨테이너와 Google Cloud SQL for PostgreSQL 16(`new-brainer-db`)이 Secret Manager(`new-brainer-db-url`)를 통해 안전하게 Unix Domain Socket으로 연결된다.
+  - 프로덕션 Frontend: `https://new-brainer-frontend-kzrl2ynwaq-du.a.run.app`
+  - 프로덕션 Backend: `https://new-brainer-backend-kzrl2ynwaq-du.a.run.app`
+
+
 ## 근거와 이력
 
 2026-12-03 기획서의 마지막 범위 결정과 사용자가 지정한 범위를 적용했다. 지정된 PRD 페이지는 조회 당시 삭제 표시와 빈 본문을 반환했다. 로컬 PRD는 읽을 수 있었던 기획서와 사용자 요청을 토대로 재구성했다. [Notion 기획서](https://app.notion.com/p/428fcbd585c881978613f080d0054df9?pvs=204) · [지정된 PRD v1.0](https://app.notion.com/p/42bfcbd585c88136b021d08e58a8ef23?pvs=204)
