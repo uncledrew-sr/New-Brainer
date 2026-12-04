@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+new_brainer.db
+frontend/node_modules/
+frontend/.next/
+.env
+.env.*
+!.env.example
