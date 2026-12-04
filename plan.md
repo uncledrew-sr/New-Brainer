@@ -98,8 +98,35 @@ PRD P1–P7을 데스크톱에서 확인한다. 핵심 저장·재시도·권한
 - [x] API 회귀 테스트 작성
 - [x] 실제 Gemini/Vertex AI 호출과 공식 Tech 출처 권리·접근 검증 (gemini-3.1-flash-lite 및 GitHub Vercel AI SDK v7.1.0 실데이터 종단 검증 완료)
 - [x] 실제 로그인 세션과 PostgreSQL/Cloud SQL 연결 검증 (UserSession DB 모델, Alembic 003 마이그레이션, HTTP-only 쿠키/Bearer 토큰 인증, ALLOW_DEMO_AUTH=false 보안 격리 및 회귀 테스트 6종 전건 통과)
+- [x] 프런트엔드 사용자 로그인/로그아웃 UI, 빠른 계정 전환 모달, Settings 계정 카드 연동 및 Cloud Run 배포 완료
 - [x] Cloud Run 컨테이너 패키징 및 배포 설정 작성 (Next.js standalone multi-stage Dockerfile, uv 기반 백엔드 Dockerfile, docker-compose.yml, deploy/deploy.sh 및 배포 가이드 완비)
 - [x] Figma 승인본 대조와 Cloud Run 배포 검증 (실제 클라우드 환경 배포 실행 및 도메인 검수 완료)
+
+## 2026-12-05 사용자 인증 UI 및 프로덕션 멀티테넌트 데이터 격리 배포 검증
+
+- **프런트엔드 인증 및 세션 연동**:
+  - 헤더 Topbar에 `topbar-actions` 추가: 미인증 시 [🔑 로그인] 버튼, 인증 시 `[👤 username]` 뱃지와 [로그아웃] 버튼 노출.
+  - 로그인 모달 다이얼로그(`role="dialog"`) 구현: 사용자 ID 직접 입력, 빠른 계정 선택 칩(`smoke-user`, `alice`, `demo-user`), 로그인 중 비활성화 및 오류 메시지 피드백.
+  - Settings 화면에 `계정 및 세션` 전용 카드 추가: 소유권 외래 키 격리 태그(`Cloud SQL 격리`), 계정 ID, 세션 상태 및 전환 버튼 제공.
+  - API 통신 클라이언트 `api<T>`: `localStorage.getItem("new-brainer-token")` 기반 `Authorization: Bearer <token>` 헤더 자동 주입 및 쿠키 전달 지원.
+  - 스타일 시트 `frontend/app/styles.css`에 인증 다이얼로그, 뱃지, 계정 카드 관련 디자인 토큰 준수 스타일 추가.
+
+- **프로덕션 배포 및 격리 검증 (AGENTS.md 수용 기준 준수)**:
+  - **배포 버전**: Frontend `new-brainer-frontend-00003-fcp`, Backend `new-brainer-backend` (GCP Cloud Run).
+  - **재현 입력 1 (smoke-user 로그인 & 데이터 확인)**:
+    - `POST https://new-brainer-frontend-kzrl2ynwaq-du.a.run.app/api/v1/auth/login` (`{"username": "smoke-user"}`)
+    - 실제 반환값: `200 OK`, `token` 발급 완료.
+    - 재조회: `GET /api/v1/memories` (Bearer 토큰) 호출 시 `Sample SDK release update` 기억 1건 정상 반환.
+  - **재현 입력 2 (alice 신규 계정 전환 & 테넌트 완전 격리 확인)**:
+    - `POST /api/v1/auth/login` (`{"username": "alice"}`)
+    - 실제 반환값: `200 OK`, `user_id="alice"`.
+    - 재조회: `GET /api/v1/memories` (alice 토큰) 호출 시 `items: []` (0건) 반환되어 `smoke-user`의 기억과 원천 분리됨 확인.
+  - **재현 입력 3 (사용자별 목표 독립 수정)**:
+    - `PATCH /api/v1/settings` (alice 토큰, `{"goal": "Alice의 분산 에이전트 시스템 연구"}`) → `goal="Alice의 분산 에이전트 시스템 연구"` 저장.
+    - smoke-user 토큰으로 `GET /api/v1/settings` 재조회 → `goal="관심 SDK의 변경을 확인해 줘"`로 smoke-user의 데이터는 전혀 영향받지 않고 유지됨 확인.
+  - **재현 입력 4 (로그아웃 및 세션 무효화)**:
+    - `POST /api/v1/auth/logout` (alice 토큰) → `200 OK`.
+    - 무효화된 토큰으로 `GET /api/v1/auth/me` 재호출 시 `401 Unauthorized` (`code="authentication_required"`, `'유효하지 않거나 만료된 세션입니다.'`) 반환 확인.
 
 ## 2026-12-05 Cloud SQL 프로비저닝, 데이터 마이그레이션 및 프로덕션 종단 검증 완료
 
