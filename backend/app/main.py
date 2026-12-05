@@ -27,7 +27,7 @@ from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Query, Requ
 from sqlalchemy.exc import IntegrityError
 from .tech_source import SOURCE_PAGE
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import select, case, or_
+from sqlalchemy import select, case, or_, delete, update
 from sqlalchemy.pool import StaticPool
 from sqlalchemy.orm import Session
 
@@ -611,6 +611,18 @@ def get_memory(memory_id: str, owner: str = Depends(owner_id), session: Session 
         raise HTTPException(404, detail={"code": "not_found", "message": "memory not found"})
     evidence = session.scalars(select(Evidence).join(MemoryEvidence, MemoryEvidence.evidence_id == Evidence.id).where(MemoryEvidence.memory_id == memory_id)).all()
     return {"id": memory.id, "title": memory.title, "summary": memory.summary, "save_reason": memory.save_reason, "origin_run_id": memory.origin_run_id, "saved_at": memory.saved_at.isoformat(), "evidence": [{"title": e.title, "url": e.canonical_url, "fetched_at": e.fetched_at.isoformat()} for e in evidence]}
+
+
+@app.delete("/v1/memories/{memory_id}")
+def delete_memory(memory_id: str, owner: str = Depends(owner_id), session: Session = Depends(db)) -> dict[str, Any]:
+    memory = session.scalar(select(Memory).where(Memory.id == memory_id, Memory.owner_id == owner))
+    if not memory:
+        raise HTTPException(404, detail={"code": "not_found", "message": "memory not found"})
+    session.execute(delete(MemoryEvidence).where(MemoryEvidence.memory_id == memory_id))
+    session.execute(update(Decision).where(Decision.memory_id == memory_id).values(memory_id=None))
+    session.delete(memory)
+    session.commit()
+    return {"deleted": True, "id": memory_id}
 
 
 @app.get("/v1/settings")

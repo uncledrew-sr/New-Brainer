@@ -57,6 +57,13 @@ def test_detail_and_run_are_owner_scoped():
     assert client.get(f"/v1/memories/{memory_id}", headers={"X-Demo-User": "other"}).status_code == 404
     assert client.get(f"/v1/runs/{result['run_id']}", headers={"X-Demo-User": "other"}).status_code == 404
 
+    # Test delete memory
+    delete_res = client.delete(f"/v1/memories/{memory_id}", headers=user)
+    assert delete_res.status_code == 200
+    assert delete_res.json()["deleted"] is True
+    assert client.get(f"/v1/memories/{memory_id}", headers=user).status_code == 404
+
+
 
 def test_compare_does_not_save_and_replay_keeps_references():
     user = {"X-Demo-User": "compare-owner"}

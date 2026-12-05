@@ -105,7 +105,7 @@ PRD P1–P7을 데스크톱에서 확인한다. 핵심 저장·재시도·권한
 ## 2026-12-05 사용자 인증 UI 및 프로덕션 멀티테넌트 데이터 격리 배포 검증
 
 - **프런트엔드 인증 및 세션 연동**:
-  - 헤더 Topbar에 `topbar-actions` 추가: 미인증 시 [🔑 로그인] 버튼, 인증 시 `[👤 username]` 뱃지와 [로그아웃] 버튼 노출.
+  - 헤더 Topbar에 `topbar-actions` 추가: 미인증 시 [로그인] 버튼, 인증 시 `[ID: username]` 뱃지와 [로그아웃] 버튼 노출.
   - 로그인 모달 다이얼로그(`role="dialog"`) 구현: 사용자 ID 직접 입력, 빠른 계정 선택 칩(`smoke-user`, `alice`, `demo-user`), 로그인 중 비활성화 및 오류 메시지 피드백.
   - Settings 화면에 `계정 및 세션` 전용 카드 추가: 소유권 외래 키 격리 태그(`Cloud SQL 격리`), 계정 ID, 세션 상태 및 전환 버튼 제공.
   - API 통신 클라이언트 `api<T>`: `localStorage.getItem("new-brainer-token")` 기반 `Authorization: Bearer <token>` 헤더 자동 주입 및 쿠키 전달 지원.
