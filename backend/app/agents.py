@@ -53,7 +53,7 @@ class Analysis(BaseModel):
     assessment: Assessment
 
 
-async def investigate(question: str, search: Callable, record: Callable, *, goal="", domains: list[str] | None = None, intent="research", allow_save=True, model=None, lookup=None, max_calls=12, timeout=90) -> tuple[dict, dict]:
+async def investigate(question: str, search: Callable, record: Callable, *, goal="", domains: list[str] | None = None, intent="research", allow_save=True, model=None, lookup=None, max_calls=24, timeout=90) -> tuple[dict, dict]:
     active_domains = domains or ["tech"]
     model = model or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     evidence, candidate, searched = {}, {}, {}
@@ -157,7 +157,7 @@ async def investigate(question: str, search: Callable, record: Callable, *, goal
         async with asyncio.timeout(timeout):
             message = json.dumps({"question": question, "personal_goal": goal, "enabled_domains": active_domains, "intent": intent}, ensure_ascii=False)
             try:
-                async for event in runner.run_async(user_id="request", session_id=session.id, new_message=types.Content(role="user", parts=[types.Part(text=message)]), run_config=RunConfig(max_llm_calls=12)):
+                async for event in runner.run_async(user_id="request", session_id=session.id, new_message=types.Content(role="user", parts=[types.Part(text=message)]), run_config=RunConfig(max_llm_calls=max_calls)):
                     if event.is_final_response() and event.author == "orchestrator" and event.content:
                         final = "".join(part.text or "" for part in event.content.parts or [] if not part.thought)
             except Exception as exc:
@@ -169,7 +169,7 @@ async def investigate(question: str, search: Callable, record: Callable, *, goal
                         await runner.close()
                         runner = build_runner(fallback_model)
                         session = await runner.session_service.create_session(app_name="new_brainer", user_id="request")
-                        async for event in runner.run_async(user_id="request", session_id=session.id, new_message=types.Content(role="user", parts=[types.Part(text=message)]), run_config=RunConfig(max_llm_calls=12)):
+                        async for event in runner.run_async(user_id="request", session_id=session.id, new_message=types.Content(role="user", parts=[types.Part(text=message)]), run_config=RunConfig(max_llm_calls=max_calls)):
                             if event.is_final_response() and event.author == "orchestrator" and event.content:
                                 final = "".join(part.text or "" for part in event.content.parts or [] if not part.thought)
                     else:

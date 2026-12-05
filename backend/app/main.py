@@ -323,7 +323,7 @@ def execute_run(session: Session, run: Run, payload: RunRequest, profile: Profil
             parent = session.get(Run, payload.parent_run_id)
             context += "\nPrevious validated result: " + parent.result_json
             session.commit()
-        evidence_data, analysis = asyncio.run(investigate(context, lambda query: search_memories(run.owner_id, query, payload.memory_ids), lambda *event: record_activity(run.id, *event), goal=profile.goal, domains=_parse_domains(profile), intent=payload.intent.value, allow_save=profile.allow_save, lookup=approved_lookup, max_calls=11 if automatic else 12, timeout=80 if automatic else 90))
+        evidence_data, analysis = asyncio.run(investigate(context, lambda query: search_memories(run.owner_id, query, payload.memory_ids), lambda *event: record_activity(run.id, *event), goal=profile.goal, domains=_parse_domains(profile), intent=payload.intent.value, allow_save=profile.allow_save, lookup=approved_lookup, max_calls=22 if automatic else 24, timeout=80 if automatic else 90))
     if not evidence_data:
         session.refresh(run, with_for_update=True)
         if run.state != "running":
