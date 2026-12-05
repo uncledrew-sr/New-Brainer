@@ -652,7 +652,9 @@ export default function Workspace({ section }: { section: Section }) {
             onClick={() => setMobileNavOpen(false)}
           >
             <svg
-              className="figma-icon"
+              className="figma-icon settings-gear-icon"
+              width="16"
+              height="16"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"

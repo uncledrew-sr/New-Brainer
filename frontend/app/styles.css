@@ -1298,3 +1298,8 @@ button, input, textarea { font: inherit; }
   color: var(--secondary);
   font-size: 12px;
 }
+.settings-gear-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
