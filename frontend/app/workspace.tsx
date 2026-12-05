@@ -181,9 +181,11 @@ export default function Workspace({ section }: { section: Section }) {
   const [briefings, setBriefings] = useState<{ run_id: string; state: string; result: Run["result"] }[]>([]);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
-  const [authUsername, setAuthUsername] = useState("");
+  const [googleClientId, setGoogleClientId] = useState("");
+  const [gsiReady, setGsiReady] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState("");
+  const googleBtnRef = useRef<HTMLDivElement | null>(null);
 
   const date = params.get("date") || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" });
 
@@ -355,35 +357,90 @@ export default function Workspace({ section }: { section: Section }) {
     }
   }
 
-  async function handleLogin(usernameToLogin?: string) {
-    const target = (usernameToLogin || authUsername).trim();
-    if (!target) {
-      setAuthError("사용자 ID를 입력해 주세요.");
+  const handleGoogleCredential = useCallback(
+    async (credential: string) => {
+      setAuthLoading(true);
+      setAuthError("");
+      try {
+        const res = await api<{ user_id: string; token: string }>("/v1/auth/google", {
+          method: "POST",
+          body: JSON.stringify({ id_token: credential }),
+        });
+        localStorage.setItem("new-brainer-token", res.token);
+        setUser({ user_id: res.user_id, timezone: "Asia/Seoul", is_authenticated: true });
+        setShowAuthModal(false);
+        setRun(null);
+        setActivity([]);
+        setMemoryDetail(null);
+        setNotice(`Google 계정('${res.user_id}')으로 로그인되었습니다.`);
+        loadUserData();
+        if (section === "home") loadBriefings(date, true);
+      } catch (err: unknown) {
+        setAuthError(err instanceof Error ? err.message : "Google 로그인에 실패했습니다.");
+      } finally {
+        setAuthLoading(false);
+      }
+    },
+    [date, loadBriefings, loadUserData, section],
+  );
+
+  useEffect(() => {
+    api<{ google_client_id: string }>("/v1/auth/config")
+      .then(cfg => {
+        if (cfg.google_client_id) setGoogleClientId(cfg.google_client_id);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!googleClientId || typeof window === "undefined") return;
+    const w = window as unknown as { google?: { accounts?: { id?: unknown } } };
+    if (w.google?.accounts?.id) {
+      setGsiReady(true);
       return;
     }
-    setAuthLoading(true);
-    setAuthError("");
-    try {
-      const res = await api<{ user_id: string; token: string }>("/v1/auth/login", {
-        method: "POST",
-        body: JSON.stringify({ username: target }),
-      });
-      localStorage.setItem("new-brainer-token", res.token);
-      setUser({ user_id: res.user_id, timezone: "Asia/Seoul", is_authenticated: true });
-      setShowAuthModal(false);
-      setAuthUsername("");
-      setRun(null);
-      setActivity([]);
-      setMemoryDetail(null);
-      setNotice(`'${res.user_id}' 계정으로 로그인되었습니다.`);
-      loadUserData();
-      if (section === "home") loadBriefings(date, true);
-    } catch (err: unknown) {
-      setAuthError(err instanceof Error ? err.message : "로그인에 실패했습니다.");
-    } finally {
-      setAuthLoading(false);
+    const existing = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+    if (existing) {
+      existing.addEventListener("load", () => setGsiReady(true), { once: true });
+      return;
     }
-  }
+    const script = document.createElement("script");
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.defer = true;
+    script.onload = () => setGsiReady(true);
+    document.head.appendChild(script);
+  }, [googleClientId]);
+
+  useEffect(() => {
+    if (!showAuthModal || !gsiReady || !googleClientId || !googleBtnRef.current) return;
+    const w = window as unknown as {
+      google?: {
+        accounts?: {
+          id?: {
+            initialize: (cfg: { client_id: string; callback: (r: { credential?: string }) => void }) => void;
+            renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
+          };
+        };
+      };
+    };
+    if (!w.google?.accounts?.id) return;
+    w.google.accounts.id.initialize({
+      client_id: googleClientId,
+      callback: resp => {
+        if (resp.credential) handleGoogleCredential(resp.credential);
+      },
+    });
+    googleBtnRef.current.innerHTML = "";
+    w.google.accounts.id.renderButton(googleBtnRef.current, {
+      theme: "filled_black",
+      size: "large",
+      shape: "pill",
+      text: "signin_with",
+      width: 320,
+      locale: "ko",
+    });
+  }, [showAuthModal, gsiReady, googleClientId, handleGoogleCredential]);
 
   async function handleLogout() {
     try {
@@ -1283,54 +1340,29 @@ export default function Workspace({ section }: { section: Section }) {
             if (e.target === e.currentTarget) setShowAuthModal(false);
           }}
         >
-          <div className="answer-dialog auth-dialog" role="dialog" aria-modal="true" aria-label="계정 로그인">
+          <div className="answer-dialog auth-dialog" role="dialog" aria-modal="true" aria-label="Google 계정 로그인">
             <div className="answer-head">
-              <span>계정 로그인 및 세션 전환</span>
+              <span>Google 계정 로그인</span>
               <button type="button" onClick={() => setShowAuthModal(false)} aria-label="닫기">
                 ×
               </button>
             </div>
             <div className="auth-modal-body">
               <p className="auth-desc">
-                사용자 ID를 입력하여 로그인하면 해당 사용자의 관심 분야, 키워드, 수집 근거, 지식 기억 및 브리핑이 격리되어 관리됩니다.
+                Google 계정으로 로그인하면 개인 관심 분야, 키워드, 수집된 기억과 브리핑이 내 계정 전용 공간에 안전하게 분리 저장됩니다.
               </p>
               {authError && <div className="auth-error-msg">{authError}</div>}
-              <div className="auth-input-group">
-                <label htmlFor="auth-username-input">사용자 ID (Username)</label>
-                <input
-                  id="auth-username-input"
-                  autoFocus
-                  type="text"
-                  placeholder="예: alice, developer-1, demo-user"
-                  value={authUsername}
-                  onChange={e => setAuthUsername(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === "Enter") handleLogin();
-                  }}
-                  disabled={authLoading}
-                />
-              </div>
-              <div className="auth-quick-select">
-                <small>빠른 계정 선택:</small>
-                <div className="quick-user-chips">
-                  {["demo-user", "alice", "developer-1"].map(u => (
-                    <button key={u} type="button" onClick={() => handleLogin(u)} disabled={authLoading}>
-                      {u}
-                    </button>
-                  ))}
-                </div>
+              <div className="google-signin-box">
+                {googleClientId ? (
+                  <div ref={googleBtnRef} className="google-btn-host" />
+                ) : (
+                  <p className="auth-desc">Google OAuth 설정을 불러오는 중입니다…</p>
+                )}
+                {authLoading && <p className="auth-desc">Google 인증 확인 중…</p>}
               </div>
               <div className="auth-modal-actions">
                 <button type="button" className="btn-cancel" onClick={() => setShowAuthModal(false)} disabled={authLoading}>
-                  취소
-                </button>
-                <button
-                  type="button"
-                  className="btn-submit"
-                  onClick={() => handleLogin()}
-                  disabled={authLoading || !authUsername.trim()}
-                >
-                  {authLoading ? "로그인 중…" : "로그인"}
+                  닫기
                 </button>
               </div>
             </div>

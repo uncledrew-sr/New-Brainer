@@ -84,3 +84,38 @@ def test_strict_mode_without_demo_auth(monkeypatch):
     auth_res = client.get("/v1/settings", headers={"Authorization": f"Bearer {token}"})
     assert auth_res.status_code == 200
     assert auth_res.json()["allow_save"] is True
+
+
+def test_google_oauth_id_token_login(monkeypatch):
+    client = TestClient(app)
+    from google.oauth2 import id_token as google_id_token
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client-id.apps.googleusercontent.com")
+
+    def fake_verify(token, req, audience):
+        assert audience == "test-client-id.apps.googleusercontent.com"
+        if token == "valid-google-jwt":
+            return {"email": "User.Test@gmail.com", "email_verified": True, "sub": "123456"}
+        if token == "unverified-jwt":
+            return {"email": "unverified@gmail.com", "email_verified": False}
+        raise ValueError("Invalid token")
+
+    monkeypatch.setattr(google_id_token, "verify_oauth2_token", fake_verify)
+
+    cfg = client.get("/v1/auth/config")
+    assert cfg.status_code == 200
+    assert cfg.json()["google_client_id"] == "test-client-id.apps.googleusercontent.com"
+
+    bad = client.post("/v1/auth/google", json={"id_token": "bad-google-jwt-12345"})
+    assert bad.status_code == 401
+
+    unverified = client.post("/v1/auth/google", json={"id_token": "unverified-jwt"})
+    assert unverified.status_code == 401
+
+    ok = client.post("/v1/auth/google", json={"id_token": "valid-google-jwt"})
+    assert ok.status_code == 200
+    data = ok.json()
+    assert data["user_id"] == "user.test@gmail.com"
+    me = client.get("/v1/auth/me", headers={"Authorization": f"Bearer {data['token']}"})
+    assert me.status_code == 200
+    assert me.json()["user_id"] == "user.test@gmail.com"
+    assert me.json()["is_authenticated"] is True

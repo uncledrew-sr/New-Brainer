@@ -93,6 +93,10 @@ class LoginRequest(BaseModel):
     password: str | None = Field(default=None, max_length=128)
 
 
+class GoogleLoginRequest(BaseModel):
+    id_token: str = Field(min_length=10, max_length=4096)
+
+
 class AuthResponse(BaseModel):
     user_id: str
     goal: str
@@ -435,6 +439,50 @@ def login(payload: LoginRequest, response: Response, session: Session = Depends(
         expires_at=expires_at,
     )
     session.add(user_session)
+    session.commit()
+    response.set_cookie(
+        key="nb_session",
+        value=raw_token,
+        httponly=True,
+        samesite="lax",
+        max_age=30 * 86400,
+        secure=os.getenv("COOKIE_SECURE", "false") == "true",
+        path="/",
+    )
+    return AuthResponse(
+        user_id=profile.owner_id,
+        goal=profile.goal,
+        allow_save=profile.allow_save,
+        token=raw_token,
+        expires_at=expires_at.isoformat(),
+    )
+
+
+@app.get("/v1/auth/config")
+def auth_config() -> dict[str, str]:
+    return {"google_client_id": os.getenv("GOOGLE_CLIENT_ID", "").strip()}
+
+
+@app.post("/v1/auth/google", response_model=AuthResponse)
+def google_login(payload: GoogleLoginRequest, response: Response, session: Session = Depends(db)) -> AuthResponse:
+    client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    if not client_id:
+        raise HTTPException(503, detail={"code": "google_auth_not_configured", "message": "Google OAuth Client ID가 설정되지 않았습니다."})
+    from google.auth.transport import requests as google_requests
+    from google.oauth2 import id_token as google_id_token
+    try:
+        idinfo = google_id_token.verify_oauth2_token(payload.id_token, google_requests.Request(), client_id)
+    except Exception:
+        raise HTTPException(401, detail={"code": "invalid_google_token", "message": "유효하지 않은 Google 인증 토큰입니다."})
+    email = (idinfo.get("email") or "").strip().lower()
+    if not email or not idinfo.get("email_verified"):
+        raise HTTPException(401, detail={"code": "unverified_google_email", "message": "이메일 인증이 완료된 Google 계정만 사용할 수 있습니다."})
+    owner = email[:128]
+    profile = ensure_profile(session, owner)
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+    expires_at = now() + timedelta(days=30)
+    session.add(UserSession(id=token_hash, owner_id=profile.owner_id, created_at=now(), expires_at=expires_at))
     session.commit()
     response.set_cookie(
         key="nb_session",
