@@ -784,10 +784,21 @@ def list_memories(q: str | None = Query(default=None), category: str | None = Qu
 def briefings(date: date, owner: str = Depends(owner_id), session: Session = Depends(db)) -> dict[str, Any]:
     start = datetime.combine(date, datetime.min.time(), tzinfo=ZoneInfo("Asia/Seoul"))
     runs = session.scalars(select(Run).where(Run.owner_id == owner, Run.started_at >= start.astimezone(timezone.utc), Run.started_at < (start + timedelta(days=1)).astimezone(timezone.utc)).order_by(Run.started_at.desc())).all()
+    existing_memory_ids = set(session.scalars(select(Memory.id).where(Memory.owner_id == owner)).all())
     items = [{"run_id": run.id, "state": run.state, "result": public_result(run.result_json)} for run in runs]
     live = [item for item in items if not item["result"].get("sample") and item["result"].get("intent", "research") in {"research", "auto"}]
     changes = [item for item in live if item["state"] == "succeeded" and item["result"].get("observation") in {"changed", "first_observation"}]
-    saved_items = [item for item in live if item["state"] == "succeeded" and item["result"].get("decision") == "saved"]
+    saved_items = []
+    for item in live:
+        if item["state"] != "succeeded" or item["result"].get("decision") != "saved":
+            continue
+        refs = item["result"].get("memory_refs") or []
+        surviving_refs = [ref for ref in refs if isinstance(ref, dict) and ref.get("id") in existing_memory_ids]
+        if refs and not surviving_refs:
+            continue
+        if refs:
+            item = {**item, "result": {**item["result"], "memory_refs": surviving_refs}}
+        saved_items.append(item)
     failures = [item for item in live if item["state"] == "failed"]
     state = "not_run"
     if live:

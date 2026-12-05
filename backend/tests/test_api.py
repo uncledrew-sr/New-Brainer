@@ -189,6 +189,13 @@ def test_async_briefing_run_and_saved_items_filter():
     briefing = client.get(f"/v1/briefings?date={today}", headers=user).json()
     assert "saved_items" in briefing
     assert any(item["run_id"] == run_id and item["result"]["decision"] == "saved" for item in briefing["items"])
+    # Deleting the memory from Second Brain must also remove it from Home Briefing saved_items
+    memories = client.get("/v1/memories", headers=user).json()["items"]
+    assert memories
+    deleted = client.delete(f"/v1/memories/{memories[0]['id']}", headers=user)
+    assert deleted.status_code == 200
+    after_delete = client.get(f"/v1/briefings?date={today}", headers=user).json()
+    assert not any(item["run_id"] == run_id for item in after_delete["saved_items"])
 
 
 def test_settings_domains_persistence():
