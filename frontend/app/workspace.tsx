@@ -10,6 +10,7 @@ type Memory = {
   id: string;
   title: string;
   summary: string;
+  category?: string;
   saved_at: string;
   save_reason?: string;
   evidence?: { title: string; url: string; fetched_at: string }[];
@@ -71,6 +72,15 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(data.detail?.message || data.message || `요청 실패 (${response.status})`);
   }
   return response.json();
+}
+
+function formatSummary(raw: string): string {
+  if (!raw) return "";
+  return raw
+    .replace(/Official published releases matching[\s\S]*/g, "")
+    .replace(/^#{1,6}\s*/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function dateLabel(value: string) {
@@ -401,9 +411,12 @@ export default function Workspace({ section }: { section: Section }) {
     setQuick("closed");
   }
 
-  const visibleMemories = memories.filter(item =>
-    `${item.title} ${item.summary}`.toLowerCase().includes(query.toLowerCase()),
-  );
+  const activeCategory = params.get("category") || "";
+  const visibleMemories = memories.filter(item => {
+    const matchesCategory = !activeCategory || (item.category || "Tech & SDK") === activeCategory;
+    const matchesQuery = `${item.title} ${item.summary}`.toLowerCase().includes(query.toLowerCase());
+    return matchesCategory && matchesQuery;
+  });
   const quickMatchingMemories = memories.filter(
     item => !question.trim() || `${item.title} ${item.summary}`.toLowerCase().includes(question.toLowerCase()),
   );
@@ -487,7 +500,11 @@ export default function Workspace({ section }: { section: Section }) {
               All Knowledge <em>{memories.length}</em>
             </Link>
             {["Tech & SDK", "AI & Career", "Finance"].map(label => (
-              <Link key={label} className="category" href={`/brain?q=${encodeURIComponent(label)}`}>
+              <Link
+                key={label}
+                className={`category ${activeCategory === label ? "active" : ""}`}
+                href={`/brain?category=${encodeURIComponent(label)}`}
+              >
                 {label}
               </Link>
             ))}
@@ -637,7 +654,9 @@ export default function Workspace({ section }: { section: Section }) {
                               <polyline points="14 2 14 8 20 8" />
                             </svg>
                             <div className="memory-row-text">
-                              <span className="topic-date-green">Tech &amp; SDK · {dateLabel(item.saved_at)}</span>
+                              <span className="topic-date-green">
+                                {item.category || "Tech & SDK"} · {dateLabel(item.saved_at)}
+                              </span>
                               <strong className="memory-item-title">{item.title}</strong>
                             </div>
                           </div>
@@ -654,7 +673,9 @@ export default function Workspace({ section }: { section: Section }) {
                   {memoryDetail ? (
                     <article className="spotlight-card memory-detail-glass">
                       <div className="detail-top">
-                        <span className="topic-date-green">Tech &amp; SDK · {dateLabel(memoryDetail.saved_at)}</span>
+                        <span className="topic-date-green">
+                          {memoryDetail.category || "Tech & SDK"} · {dateLabel(memoryDetail.saved_at)}
+                        </span>
                         {memoryDetail.evidence?.[0] && (
                           <a
                             href={memoryDetail.evidence[0].url}
@@ -669,7 +690,7 @@ export default function Workspace({ section }: { section: Section }) {
                       <h2>{memoryDetail.title}</h2>
                       <div className="detail-block">
                         <h3>Summary</h3>
-                        <p>{memoryDetail.summary}</p>
+                        <p className="summary-paragraph">{formatSummary(memoryDetail.summary)}</p>
                       </div>
                       <div className="detail-block">
                         <h3>Evidence &amp; Source</h3>
@@ -681,9 +702,10 @@ export default function Workspace({ section }: { section: Section }) {
                                 key={e.url}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="detail-source-link"
+                                className="detail-source-link evidence-item-link"
                               >
-                                {e.title} ({e.url})
+                                <span>{e.title} [Link]</span>
+                                <small className="source-url-sub">{e.url}</small>
                               </a>
                             ))}
                           </div>

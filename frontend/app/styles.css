@@ -967,3 +967,50 @@ button, input, textarea { font: inherit; }
   font-size: 12px;
   line-height: 1.4;
 }
+
+
+/* ==========================================================================
+   Second Brain Summary Readability, URL Wrapping & Category Active State
+   ========================================================================== */
+.summary-paragraph {
+  white-space: pre-line;
+  line-height: 1.7 !important;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.memory-detail-glass,
+.detail-block {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.detail-source-link {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.evidence-item-link {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--canvas);
+  border: 1px solid var(--border);
+}
+.evidence-item-link:hover {
+  border-color: var(--link);
+}
+.source-url-sub {
+  color: var(--secondary);
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.category.active {
+  color: #ffffff;
+  background: var(--surface-2);
+  border-radius: 8px;
+}

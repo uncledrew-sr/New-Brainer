@@ -278,9 +278,9 @@ def execute_run(session: Session, run: Run, payload: RunRequest, profile: Profil
         analysis = {"facts": [evidence_data["summary"]], "analysis": "테스트용 샘플 분석", "uncertainties": ["샘플 실행"]}
     else:
         from .agents import investigate
-        from .tech_source import read_package, read_release
+        from .tech_source import read_genai_sdk, read_nextjs_release, read_package, read_release
 
-        def approved_lookup(scope="changes"):
+        def approved_lookup(scope="changes", target="vercel-ai"):
             with SessionLocal() as check:
                 allowed = check.scalar(select(Source).where(Source.id == source.id, Source.owner_id == run.owner_id, Source.enabled.is_(True), Source.rights_state == "verified")) if source else None
                 if allowed is None:
@@ -293,7 +293,13 @@ def execute_run(session: Session, run: Run, payload: RunRequest, profile: Profil
                     except (ValueError, TypeError):
                         pass
             try:
-                return read_release() if scope == "release" else read_package()
+                if scope == "release":
+                    return read_release()
+                if target == "google-genai":
+                    return read_genai_sdk()
+                if target == "nextjs":
+                    return read_nextjs_release()
+                return read_package()
             except Exception as error:
                 error_response = getattr(error, "response", None)
                 source_error = {"source_id": source.id, "scope": scope, "code": "source_failed"}
@@ -365,7 +371,8 @@ def persist_result(session, run, payload, profile, source, evidence_data, analys
     elif not sample and (not analysis.get("candidate") or analysis["assessment"]["outcome"] != "candidate"):
         reason = analysis["assessment"]["reason"]
     else:
-        memory = Memory(id=str(uuid.uuid4()), owner_id=run.owner_id, topic_key=evidence_data.get("topic_key", evidence.canonical_url), version_key=evidence.version_key, title=evidence.title, summary=evidence.permitted_summary, save_reason="명시적 샘플 저장 테스트입니다." if sample else analysis["candidate"]["reason"], origin_run_id=run.id, saved_at=now())
+        clean_summary = (analysis.get("analysis") or evidence.permitted_summary or "").split("Official published releases matching")[0].strip()
+        memory = Memory(id=str(uuid.uuid4()), owner_id=run.owner_id, topic_key=evidence_data.get("topic_key", evidence.canonical_url), version_key=evidence.version_key, title=evidence.title, summary=clean_summary, save_reason="명시적 샘플 저장 테스트입니다." if sample else analysis["candidate"]["reason"], origin_run_id=run.id, saved_at=now())
         session.add(memory)
         session.flush()
         session.add(MemoryEvidence(owner_id=run.owner_id, memory_id=memory.id, evidence_id=evidence.id))
@@ -637,12 +644,27 @@ def get_run(run_id: str, owner: str = Depends(owner_id), session: Session = Depe
     return {"run_id": run.id, "state": run.state, "result": stored, "evidence_refs": stored.get("evidence_refs", []), "memory_refs": stored.get("memory_refs", []), "activities": [{"seq": e.seq, "call_id": e.call_id, "parent_call_id": e.parent_call_id, "actor": e.actor, "tool": e.tool, "outcome": e.outcome, "reason": e.reason, "occurred_at": e.occurred_at.isoformat()} for e in events]}
 
 
+def _memory_category(topic_key: str) -> str:
+    lower = (topic_key or "").lower()
+    if "finance" in lower or "toss" in lower or "stock" in lower:
+        return "Finance"
+    if "career" in lower or "alio" in lower or "policy" in lower:
+        return "AI & Career"
+    return "Tech & SDK"
+
+
 @app.get("/v1/memories")
-def list_memories(q: str | None = Query(default=None), owner: str = Depends(owner_id), session: Session = Depends(db)) -> dict[str, Any]:
+def list_memories(q: str | None = Query(default=None), category: str | None = Query(default=None), owner: str = Depends(owner_id), session: Session = Depends(db)) -> dict[str, Any]:
     query = select(Memory).where(Memory.owner_id == owner).order_by(Memory.saved_at.desc())
     if q:
         query = query.where(Memory.title.contains(q) | Memory.summary.contains(q))
-    return {"items": [{"id": m.id, "title": m.title, "summary": m.summary, "saved_at": m.saved_at.isoformat()} for m in session.scalars(query).all()], "next_cursor": None}
+    items = [
+        {"id": m.id, "title": m.title, "summary": m.summary, "category": _memory_category(m.topic_key), "saved_at": m.saved_at.isoformat()}
+        for m in session.scalars(query).all()
+    ]
+    if category:
+        items = [item for item in items if item["category"] == category]
+    return {"items": items, "next_cursor": None}
 
 
 @app.get("/v1/briefings")
@@ -704,7 +726,7 @@ def get_memory(memory_id: str, owner: str = Depends(owner_id), session: Session 
     if not memory:
         raise HTTPException(404, detail={"code": "not_found", "message": "memory not found"})
     evidence = session.scalars(select(Evidence).join(MemoryEvidence, MemoryEvidence.evidence_id == Evidence.id).where(MemoryEvidence.memory_id == memory_id)).all()
-    return {"id": memory.id, "title": memory.title, "summary": memory.summary, "save_reason": memory.save_reason, "origin_run_id": memory.origin_run_id, "saved_at": memory.saved_at.isoformat(), "evidence": [{"title": e.title, "url": e.canonical_url, "fetched_at": e.fetched_at.isoformat()} for e in evidence]}
+    return {"id": memory.id, "title": memory.title, "summary": memory.summary, "category": _memory_category(memory.topic_key), "save_reason": memory.save_reason, "origin_run_id": memory.origin_run_id, "saved_at": memory.saved_at.isoformat(), "evidence": [{"title": e.title, "url": e.canonical_url, "fetched_at": e.fetched_at.isoformat()} for e in evidence]}
 
 
 @app.delete("/v1/memories/{memory_id}")
