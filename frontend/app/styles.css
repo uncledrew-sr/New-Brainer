@@ -1125,3 +1125,28 @@ button, input, textarea { font: inherit; }
     margin-left: 0;
   }
 }
+
+
+/* ==========================================================================
+   Centered Quick Launch Contents & Full-Width Main Content When Sidebar Closed
+   ========================================================================== */
+.quick-launch.topbar-center-launch {
+  justify-content: center;
+  gap: 12px;
+  padding: 0 20px;
+}
+.quick-launch.topbar-center-launch span:nth-child(2) {
+  flex: 0 1 auto;
+}
+.app-shell:not(.with-agent-sidebar) .main-content {
+  max-width: 1320px;
+  width: 100%;
+  padding: 36px 40px 100px;
+  box-sizing: border-box;
+}
+.app-shell:not(.with-agent-sidebar) .brain-layout {
+  grid-template-columns: minmax(340px, 420px) minmax(0, 1fr);
+}
+.app-shell:not(.with-agent-sidebar) .inline-brain-search {
+  max-width: 100%;
+}
