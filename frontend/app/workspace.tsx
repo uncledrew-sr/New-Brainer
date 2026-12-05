@@ -200,7 +200,6 @@ export default function Workspace({ section }: { section: Section }) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
   const input = useRef<HTMLInputElement | null>(null);
-  const activityEndRef = useRef<HTMLDivElement | null>(null);
   const pendingRequest = useRef<{ question: string; key: string; body: string } | null>(null);
   const [briefingStatus, setBriefingStatus] = useState("not_run");
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
@@ -286,10 +285,6 @@ export default function Workspace({ section }: { section: Section }) {
       loadBriefings(date);
     }
   }, [section, date, loadBriefings]);
-
-  useEffect(() => {
-    activityEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [activity.length]);
 
   const pollRun = useCallback(async (runId: string) => {
     let current = await api<Run & { activities: Activity[] }>(`/v1/runs/${runId}`);
@@ -1194,7 +1189,6 @@ export default function Workspace({ section }: { section: Section }) {
                 실행된 에이전트 기록이 없습니다. '정보 수집 명령'을 누르거나 Quick Brain에서 질의를 실행하면 각 에이전트 상태와 단계별 로그가 표시됩니다.
               </p>
             )}
-            <div ref={activityEndRef} />
           </div>
         </aside>
       )}
