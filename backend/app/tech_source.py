@@ -6,38 +6,6 @@ from datetime import datetime, timezone
 
 SOURCE_URL = "https://raw.githubusercontent.com/vercel/ai/main/packages/ai/package.json"
 SOURCE_PAGE = "https://github.com/vercel/ai/blob/main/packages/ai/package.json"
-GOOGLE_GENAI_PAGE = "https://github.com/googleapis/python-genai"
-
-
-def read_google_genai_release() -> dict:
-    """Read public official published releases from googleapis/python-genai, Apache-2.0 licensed."""
-    response = httpx.get("https://api.github.com/repos/googleapis/python-genai/releases?per_page=10", timeout=15, follow_redirects=False)
-    response.raise_for_status()
-    if len(response.content) > 2_000_000:
-        raise ValueError("Google GenAI release response exceeds limit")
-    releases = response.json()
-    if not isinstance(releases, list):
-        raise ValueError("Unexpected Google GenAI release response")
-    items = [r for r in releases if not r.get("draft")]
-    latest = items[0] if items else None
-    if not latest:
-        raise ValueError("No published Google GenAI releases found")
-    tag = latest.get("tag_name", "")
-    body = (latest.get("body") or "")[:4000]
-    return {
-        "title": f"Google GenAI Python SDK {tag} official release",
-        "url": latest.get("html_url", GOOGLE_GENAI_PAGE),
-        "summary": f"Google 공식 저장소(googleapis/python-genai) 관측 릴리스 {tag}.\n{body}",
-        "version_key": f"google-genai:{tag}",
-        "package_version": tag,
-        "topic_key": "googleapis/python-genai",
-        "published_at": latest.get("published_at"),
-        "fetched_at": datetime.now(timezone.utc).isoformat(),
-        "commit_sha": None,
-        "collection_scope": "GitHub official published releases",
-        "attribution": "Google LLC, Apache-2.0",
-    }
-
 
 
 def read_release() -> dict:

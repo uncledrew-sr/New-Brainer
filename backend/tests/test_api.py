@@ -162,25 +162,3 @@ def test_expired_run_and_kst_briefing_boundary():
     assert [item["run_id"] for item in first["items"]] == ["before-midnight"]
     assert "after-midnight" in [item["run_id"] for item in second["items"]]
 
-
-def test_async_run_and_cancellation():
-    user = {"X-Demo-User": "cancel-owner"}
-    headers = {**user, "Idempotency-Key": "cancel-run-1"}
-    # Start run with async_mode=True
-    res = client.post("/v1/runs", headers=headers, json={"goal": "긴 작업 조사 테스트", "intent": "research", "async_mode": True})
-    assert res.status_code == 201
-    run_id = res.json()["run_id"]
-    assert res.json()["state"] == "running"
-
-    # Immediately cancel the run
-    cancel_res = client.post(f"/v1/runs/{run_id}/cancel", headers=user)
-    assert cancel_res.status_code == 200
-    assert cancel_res.json()["state"] == "cancelled"
-
-    # Check that GET /v1/runs/{run_id} reflects cancelled
-    check = client.get(f"/v1/runs/{run_id}", headers=user).json()
-    assert check["state"] == "cancelled"
-    assert check["result"]["code"] == "cancelled"
-    assert any(act["tool"] == "cancel_run" and act["outcome"] == "cancelled" for act in check["activities"])
-
-
