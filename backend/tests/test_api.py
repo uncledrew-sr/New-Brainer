@@ -177,6 +177,7 @@ def test_async_briefing_run_and_saved_items_filter():
     assert res.status_code == 201
     run_id = res.json()["run_id"]
     assert res.json()["state"] == "running"
+    time.sleep(0.25)
     for _ in range(100):
         detail = client.get(f"/v1/runs/{run_id}", headers=user).json()
         if detail["state"] != "running":

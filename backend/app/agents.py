@@ -143,7 +143,7 @@ async def investigate(question: str, search: Callable, record: Callable, *, goal
         tech = Agent(name="tech", model=active_model, instruction="Call search_sources once with scope='changes' and target ('google-genai' for Google GenAI SDK, 'nextjs' for Next.js, or 'vercel-ai' for Vercel AI SDK). Return official metadata.", tools=[search_sources])
         finance = Agent(name="finance", model=active_model, instruction="Call check_finance_sources once and return the availability status.", tools=[check_finance_sources])
         career = Agent(name="career", model=active_model, instruction="Call check_career_sources once and return the availability status.", tools=[check_career_sources])
-        root = Agent(name="orchestrator", model=active_model, instruction="Autonomously orchestrate research for enabled_domains (" + ", ".join(active_domains) + "): call tech if 'tech' in enabled_domains (or default), call finance if 'finance' in enabled_domains, call career if 'career' in enabled_domains, then call analyst. In fact_refs, fact_refs must have the exact same length as facts and each entry must be [\"official-tech\"] or a searched memory ID. Return ONLY raw JSON (no markdown code fences) matching " + json.dumps(Analysis.model_json_schema()), tools=[AgentTool(agent=tech), AgentTool(agent=finance), AgentTool(agent=career), AgentTool(agent=analyst)])
+        root = Agent(name="orchestrator", model=active_model, instruction="Autonomously orchestrate research for enabled_domains (" + ", ".join(active_domains) + "): call tech if 'tech' in enabled_domains (or default), call finance if 'finance' in enabled_domains, call career if 'career' in enabled_domains, then call analyst. In fact_refs, fact_refs must have the exact same length as facts and each entry must be [\"official-tech\"] or a searched memory ID. In assessment.memory_ids, include ONLY exact memory IDs returned by search_brain (or [] if none). Return ONLY raw JSON (no markdown code fences) matching " + json.dumps(Analysis.model_json_schema()), tools=[AgentTool(agent=tech), AgentTool(agent=finance), AgentTool(agent=career), AgentTool(agent=analyst)])
         for agent in (root, tech, finance, career, analyst, curator):
             agent.before_model_callback = before_model
             agent.before_tool_callback = before_tool
@@ -190,6 +190,7 @@ async def investigate(question: str, search: Callable, record: Callable, *, goal
         valid_refs = set(searched) | ({"official-tech"} if evidence else set())
         if len(result["facts"]) != len(result["fact_refs"]) or any(not refs or any(i not in valid_refs for i in refs) for refs in result["fact_refs"]):
             raise ValueError("Invalid fact evidence references")
+        result["assessment"]["memory_ids"] = [i for i in result["assessment"]["memory_ids"] if i != "official-tech"]
         if any(i not in searched for i in result["assessment"]["memory_ids"]):
             raise ValueError("Unknown memory reference")
         if intent == "research" and not evidence:
