@@ -143,7 +143,7 @@ async def investigate(question: str, search: Callable, record: Callable, *, goal
         tech = Agent(name="tech", model=active_model, instruction="Call search_sources once with scope='changes' and target ('google-genai' for Google GenAI SDK, 'nextjs' for Next.js, or 'vercel-ai' for Vercel AI SDK). Return official metadata.", tools=[search_sources])
         finance = Agent(name="finance", model=active_model, instruction="Call check_finance_sources once and return the availability status.", tools=[check_finance_sources])
         career = Agent(name="career", model=active_model, instruction="Call check_career_sources once and return the availability status.", tools=[check_career_sources])
-        root = Agent(name="orchestrator", model=active_model, instruction="Autonomously orchestrate research for enabled_domains (" + ", ".join(active_domains) + "): call tech if 'tech' in enabled_domains (or default), call finance if 'finance' in enabled_domains, call career if 'career' in enabled_domains, then call analyst. In fact_refs, each fact must have an array with [\"official-tech\"] or a searched memory ID. Return valid JSON matching " + json.dumps(Analysis.model_json_schema()), tools=[AgentTool(agent=tech), AgentTool(agent=finance), AgentTool(agent=career), AgentTool(agent=analyst)])
+        root = Agent(name="orchestrator", model=active_model, instruction="Autonomously orchestrate research for enabled_domains (" + ", ".join(active_domains) + "): call tech if 'tech' in enabled_domains (or default), call finance if 'finance' in enabled_domains, call career if 'career' in enabled_domains, then call analyst. In fact_refs, fact_refs must have the exact same length as facts and each entry must be [\"official-tech\"] or a searched memory ID. Return ONLY raw JSON (no markdown code fences) matching " + json.dumps(Analysis.model_json_schema()), tools=[AgentTool(agent=tech), AgentTool(agent=finance), AgentTool(agent=career), AgentTool(agent=analyst)])
         for agent in (root, tech, finance, career, analyst, curator):
             agent.before_model_callback = before_model
             agent.before_tool_callback = before_tool
@@ -176,14 +176,17 @@ async def investigate(question: str, search: Callable, record: Callable, *, goal
                         raise
                 else:
                     raise
+        def _strip_json(raw: str) -> str:
+            return raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+
         try:
-            result = Analysis.model_validate_json(final.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()).model_dump()
+            result = Analysis.model_validate_json(_strip_json(final)).model_dump()
         except ValueError:
             async with asyncio.timeout(max(0.01, min(10, timeout - (time.monotonic() - started_at)))):
-                async for event in runner.run_async(user_id="request", session_id=session.id, new_message=types.Content(role="user", parts=[types.Part(text="Repair the previous response to match the JSON schema. Use only existing evidence and memory IDs.")]), run_config=RunConfig(max_llm_calls=2)):
+                async for event in runner.run_async(user_id="request", session_id=session.id, new_message=types.Content(role="user", parts=[types.Part(text="Repair the previous response to match the JSON schema. Return ONLY raw JSON with no markdown fences. Ensure fact_refs has the exact same length as facts using only existing evidence and memory IDs.")]), run_config=RunConfig(max_llm_calls=2)):
                     if event.is_final_response() and event.author == "orchestrator" and event.content:
                         final = "".join(p.text or "" for p in event.content.parts or [] if not p.thought)
-            result = Analysis.model_validate_json(final).model_dump()
+            result = Analysis.model_validate_json(_strip_json(final)).model_dump()
         valid_refs = set(searched) | ({"official-tech"} if evidence else set())
         if len(result["facts"]) != len(result["fact_refs"]) or any(not refs or any(i not in valid_refs for i in refs) for refs in result["fact_refs"]):
             raise ValueError("Invalid fact evidence references")
@@ -201,6 +204,6 @@ async def investigate(question: str, search: Callable, record: Callable, *, goal
             summary = "AI 모델 호출 한도(429) 초과" if ("429" in err_msg or "RESOURCE_EXHAUSTED" in err_msg) else f"실행 오류: {type(error).__name__}"
             record("orchestrator", "failed", summary, None)
             raise
-        return evidence, {"facts": [evidence["summary"]] if evidence else [], "fact_refs": [["official-tech"]] if evidence else [], "analysis": "확인한 자료만 반환합니다. 분석을 완료하지 못했습니다.", "relevance": "미확인", "recommendation": "추가 확인이 필요합니다.", "trade_offs": [], "uncertainties": ["분석 미완료"], "assessment": {"outcome": "held", "reason": "분석 또는 검증 미완료", "memory_ids": list(searched)}, "candidate": {}, "memory_refs": list(searched.values()), "partial_errors": [{"code": "analysis_incomplete", "type": type(error).__name__}]}
+        return evidence, {"facts": [evidence["summary"]] if evidence else [], "fact_refs": [["official-tech"]] if evidence else [], "analysis": "확인한 자료만 반환합니다. 분석을 완료하지 못했습니다.", "relevance": "미확인", "recommendation": "추가 확인이 필요합니다.", "trade_offs": [], "uncertainties": ["분석 미완료"], "assessment": {"outcome": "held", "reason": "분석 또는 검증 미완료", "memory_ids": list(searched)}, "candidate": {}, "memory_refs": list(searched.values()), "partial_errors": [{"code": "analysis_incomplete", "type": type(error).__name__, "message": str(error)[:120]}]}
     finally:
         await runner.close()
