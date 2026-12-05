@@ -14,7 +14,7 @@ Google Cloud Run과 Cloud SQL for PostgreSQL을 운영 인프라로 사용하며
 1. **데이터베이스 및 보안 인프라**:
    - 데이터베이스: Google Cloud SQL for PostgreSQL 16 (`new-brainer-db`, Enterprise Edition, `db-f1-micro`, SSD 10GB, Single Zone).
    - 접속 방식: Cloud Run의 내장 기능인 Cloud SQL Auth Proxy (`--add-cloudsql-instances=iceu-702:asia-northeast3:new-brainer-db`)를 통해 컨테이너 내부의 Unix Domain Socket(`/cloudsql/...`)으로 통신하며, 공용 네트워크에 포트를 노출하지 않는다.
-   - 인증 정보 관리: 데이터베이스 연결 URL(`postgresql+psycopg://...`)은 GCP Secret Manager(`new-brainer-db-url`)에 안전하게 보관되며, Cloud Run 배포 시 Secret Manager 참조(`--set-secrets`)로 자동 마운트된다.
+   - 인증 정보 관리: 데이터베이스 연결 URL(`new-brainer-db-url`), `gemini-api-key`, `scheduler-token`, 외부 API 키(`data-go-kr-api-key`, `dart-api-key`, `finnhub-api-key`) 6종을 모두 GCP Secret Manager에 보관하고 Cloud Run `--set-secrets`로 안전하게 마운트한다.
    - IAM 최소 권한: Cloud Run 서비스 계정에 `roles/cloudsql.client` 및 `roles/secretmanager.secretAccessor` 권한을 부여하여 안전하게 격리한다.
 
 2. **빌드 파이프라인**:
@@ -30,4 +30,4 @@ Google Cloud Run과 Cloud SQL for PostgreSQL을 운영 인프라로 사용하며
 
 서버는 세션에서 사용자 ID를 얻고 모든 DB 읽기·쓰기에 소유자 조건을 적용한다. 출처 어댑터는 승인된 주소와 필드만 처리한다. 연결 비밀은 Secret Manager 등 서버 비밀 저장소에서 주입한다. Cloud Run 인스턴스 수와 DB 연결 풀을 함께 제한한다.
 
-후속 Cloud Scheduler는 인증된 서비스 호출로 동일 실행 경로를 사용한다. 서버는 매회 동의·활성 상태·주기·예산을 다시 확인하고 사용자와 예약 시각으로 중복을 차단한다. 사용자가 중지하면 이후 호출은 실행 생성 전에 종료한다. 장시간 실행을 도입할 때는 영속 작업 큐와 복구 정책을 먼저 설계한다.
+GCP Cloud Scheduler(`new-brainer-daily-briefing`, `0 * * * *`, `Asia/Seoul`)가 1시간 주기로 `POST /v1/internal/scheduler/briefing`을 `X-Scheduler-Token` 인증과 함께 호출한다. 서버는 매회 `scheduler-YYYY-MM-DD-HH-{owner}` 멱등 키로 중복을 차단하고, 비동기 백그라운드 실행으로 `RunEvent`를 실시간 기록한다.

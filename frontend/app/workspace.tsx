@@ -83,6 +83,21 @@ function formatSummary(raw: string): string {
     .trim();
 }
 
+function formatTimestamp24(value?: string | null): string {
+  const target = value ? new Date(value) : new Date();
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(target);
+  const map = Object.fromEntries(parts.map(p => [p.type, p.value]));
+  return `${map.year}.${map.month}.${map.day} ${map.hour}:${map.minute}`;
+}
+
 function dateLabel(value: string) {
   return new Intl.DateTimeFormat("ko-KR", {
     timeZone: "Asia/Seoul",
@@ -128,6 +143,7 @@ export default function Workspace({ section }: { section: Section }) {
   const activityEndRef = useRef<HTMLDivElement | null>(null);
   const pendingRequest = useRef<{ question: string; key: string; body: string } | null>(null);
   const [briefingStatus, setBriefingStatus] = useState("not_run");
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [memoryDetail, setMemoryDetail] = useState<Memory | null>(null);
   const [briefings, setBriefings] = useState<{ run_id: string; state: string; result: Run["result"] }[]>([]);
 
@@ -140,11 +156,13 @@ export default function Workspace({ section }: { section: Section }) {
           items: typeof briefings;
           saved_items?: typeof briefings;
           status: string;
+          last_updated_at?: string | null;
         }>(`/v1/briefings?date=${targetDate}`);
         const approved =
           data.saved_items || data.items.filter(item => item.state === "succeeded" && item.result.decision === "saved");
         setBriefings(approved);
         setBriefingStatus(data.status);
+        setLastUpdatedAt(data.last_updated_at || null);
         const latestRun = data.items[0];
         if (latestRun && !run) {
           api<Run & { activities: Activity[] }>(`/v1/runs/${latestRun.run_id}`)
@@ -576,21 +594,18 @@ export default function Workspace({ section }: { section: Section }) {
             <>
               <div className="title-row">
                 <div>
-                  <label className="date-label">
-                    브리핑 날짜{" "}
-                    <input type="date" value={date} onChange={event => router.push(`/?date=${event.target.value}`)} />
-                  </label>
-                  <h1>Daily Briefing</h1>
+                  <div className="date-label">업데이트 시간 {formatTimestamp24(lastUpdatedAt)}</div>
+                  <h1>Briefing</h1>
                 </div>
                 <button type="button" className="btn-ask-quick" onClick={triggerDailyBriefing} disabled={working}>
-                  {working ? "브리핑 생성 중…" : "오늘의 브리핑 생성"}
+                  {working ? "수집 진행 중…" : "정보 수집 명령"}
                 </button>
               </div>
 
               <div className="briefing-status-bar">
                 <span className="topic-date-green">
                   {({
-                    not_run: "실행 전 · 자율 브리핑을 생성해 주세요",
+                    not_run: "실행 전 · 1시간 주기로 자동 수집되며 '정보 수집 명령'으로 즉시 실행할 수 있습니다",
                     running: "에이전트 협업 진행 중 · 우측 사이드바에서 실시간 확인 가능",
                     changes: `큐레이터 승인 완료 · 저장된 지식 ${briefings.length}건`,
                     no_change: "새로운 변화가 없어 저장된 브리핑이 없습니다",
@@ -635,7 +650,7 @@ export default function Workspace({ section }: { section: Section }) {
                 <div className="empty-state">
                   {briefingStatus === "running"
                     ? "Orchestrator가 분야별 에이전트에게 수집을 지시하고 있습니다…"
-                    : "선택한 날짜에 큐레이터가 승인·저장한 브리핑 지식이 없습니다. 상단의 '오늘의 브리핑 생성'을 눌러 실행해 보세요."}
+                    : "큐레이터가 승인·저장한 브리핑 지식이 없습니다. 상단의 '정보 수집 명령'을 눌러 실행해 보세요."}
                 </div>
               )}
             </>
@@ -750,7 +765,7 @@ export default function Workspace({ section }: { section: Section }) {
                       </div>
                       <div className="detail-footer">
                         <Link className="back-link" href={`/?date=${date}`}>
-                          Back to Daily Briefing
+                          Back to Briefing
                         </Link>
                         <div className="detail-footer-actions">
                           <button

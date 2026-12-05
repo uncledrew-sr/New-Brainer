@@ -1,10 +1,16 @@
 # 에이전트 실행 설계
 
-## 2026-12-04 구현 상태
+## 2026-12-05 최종 구현 상태
 
-ADK 2.16.0, google-genai 3.7.0과 Python 3.12를 uv.lock으로 고정했다. Orchestrator 목적 분류는 실제 ADK 모델 호출로 수행한다. 명시적 recall은 DB 조회 경로로 처리한다. 비교는 Analyst 우선이며 저장 도구를 등록하지 않는다. 조사에서 Curator의 save_candidate는 검증 후보를 접수하며 DB 커밋 후 서버가 saved를 확정한다.
+ADK 2.16.0, google-genai 3.7.0과 Python 3.12를 uv.lock으로 고정했다. 기본 모델은 `gemini-3.5-flash-lite`이며, 다분야(Tech, Finance, Career) 6개 에이전트 협업에 맞춰 모델 호출 예산은 최대 24회·90초다.
 
-중첩 위임을 포함한 모델 호출은 전체 최대 12회다. 자동 분류에 한 번을 사용하면 이후 예산은 11회·80초이고, 명시 목적 실행은 12회·90초다. 일반 출력의 JSON 파싱 실패는 남은 시간과 호출 예산 안에서 한 번 교정한다. 사실별 근거 참조와 실제 검색한 기억 ID를 검증한다. 분석 실패·예산 초과 시 확인된 출처 또는 기억이 있으면 partial과 held를 반환하고 후보를 저장하지 않는다.
+- **Orchestrator**: Settings의 선택 분야(`domains`)와 목표(`goal`)를 기준으로 `Tech`, `Finance`, `Career` 도메인 에이전트를 병렬 호출하고, 결과를 `Intelligence Analyst`에게 전달한다.
+- **Tech**: `Vercel AI SDK`, `Google GenAI SDK`, `Next.js` 공식 GitHub 저장소를 조회한다.
+- **Finance**: `Open DART`(국내 상장사 최근 공시) + `Finnhub`(미국 빅테크 시세 및 뉴스)를 실시간 조회한다.
+- **Career**: `공공데이터포털 ALIO`(공공기관 채용정보)를 실시간 조회한다.
+- **Intelligence Analyst & Knowledge Curator**: 목표 관련성과 트레이드오프를 분석하고, `search_brain` 중복 확인 후 신규 근거만 `save_candidate`로 저장한다.
+
+실행 시작(`orchestrator started`), 도구 호출/반환(`before_tool`/`after_tool`), 오류(`failed`)를 `RunEvent`로 즉시 기록하여 프런트엔드 우측 `Agent Activity` 사이드바에서 500ms 폴링으로 실시간 시각화한다.
 
 Tech의 changes 조회 후 release 조회를 한 번 추가할 수 있다. 이미 확인한 범위를 다시 호출해도 네트워크 재수집을 수행하지 않는다. 공식 릴리스는 최대 30건 범위에서 패키지 버전과 일치하는 태그를 찾으며 없으면 안정 배포 미확인 상태를 유지한다. 관련 기억은 검색어 토큰의 제목·요약 일치도, 저장 시각, ID로 최대 10개를 정렬한다.
 

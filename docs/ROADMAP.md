@@ -15,7 +15,15 @@
 Finance는 토스증권 읽기 권한·이용권 검증 후, Career·Policy는 공식 데이터 검증 후 추가한다. Scheduler는 수동 실행 안정화 후 동의·중복 방지·정지·비용 제한을 한 묶음으로 검증한다. 일정·할 일 연동과 GKE 운영은 장기 검토 항목이다.
 
 
-## 2026-12-04 개발 진행안
+## 2026-12-05 완료 현황
+
+| 영역 | 완료 상태 | 비고 |
+| --- | --- | --- |
+| 인프라 및 영속 DB | 완료 | Cloud Run + Cloud SQL(PostgreSQL 16) + Secret Manager(6종) |
+| 자동화 스케줄러 | 완료 | GCP Cloud Scheduler (`0 * * * *`, `Asia/Seoul`, 1시간 주기) |
+| 다분야 AI 에이전트 | 완료 | `Orchestrator` → `Tech \| Finance \| Career` 병렬 위임 → `Analyst` → `Curator` |
+| 공식 API 연동 | 완료 | Tech(GitHub), Finance(Open DART·Finnhub), Career(공공데이터포털 ALIO) |
+| 웹 프런트엔드 & 반응형 | 완료 | Spotlight Quick Brain, Second Brain, 우측 실시간 Agent Activity, 모바일 반응형 |
 
 모바일은 후속 범위로 이동한다. 승인된 Figma는 화면의 시각 기준이다. 클릭 연결이 없는 정적 프레임이므로 개발 앱에서 아래 순서로 동작을 완성한다.
 

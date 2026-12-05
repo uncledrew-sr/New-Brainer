@@ -2,7 +2,7 @@
 
 ## 2026-12-04 구현과 마이그레이션
 
-ORM은 backend/app/models.py에 위치한다. 시작 시 자동 create_all 대신 루트에서 `.venv/bin/alembic upgrade head`로 초기화·업그레이드한다. 001_ownership은 기존 자식 행의 소유자를 역산하고 사용자 복합 외래 키와 부모 고유 제약을 추가한다. 고아·교차 사용자 참조가 있으면 실패하며 데이터를 삭제하지 않는다. SQLite 배치 변경은 명시적 트랜잭션 안에서 수행하고 커밋 전 foreign_key_check를 실행한다. 002_call_links는 활동의 호출·부모 호출 ID를 추가한다. 003_user_sessions는 다중 사용자를 위한 인증 토큰 테이블(`user_sessions`)을 추가한다.
+ORM은 backend/app/models.py에 위치한다. 시작 시 자동 create_all 대신 루트에서 `.venv/bin/alembic upgrade head`로 초기화·업그레이드한다. 001_ownership은 기존 자식 행의 소유자를 역산하고 사용자 복합 외래 키와 부모 고유 제약을 추가한다. 002_call_links는 활동의 호출·부모 호출 ID를 추가한다. 003_user_sessions는 인증 토큰 테이블(`user_sessions`)을 추가한다. 004_profile_domains는 `profiles.domains` 컬럼(Tech, Finance, Career 선택 분야 저장)을 추가한다.
 
 ### GCP Cloud SQL for PostgreSQL 프로비저닝 (2026-12-05)
 

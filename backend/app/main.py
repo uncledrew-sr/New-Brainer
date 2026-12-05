@@ -715,7 +715,8 @@ def briefings(date: date, owner: str = Depends(owner_id), session: Session = Dep
             state = "insufficient"
         else:
             state = "no_change"
-    return {"date": date.isoformat(), "executed": bool(live), "status": state, "changes": changes, "saved_items": saved_items, "failed_sources": failures, "items": items, "next_cursor": None}
+    latest_dt = (runs[0].ended_at or runs[0].started_at).isoformat() if runs else None
+    return {"date": date.isoformat(), "executed": bool(live), "status": state, "last_updated_at": latest_dt, "changes": changes, "saved_items": saved_items, "failed_sources": failures, "items": items, "next_cursor": None}
 
 
 @app.post("/v1/briefings/run", response_model=RunResponse, status_code=status.HTTP_201_CREATED)
@@ -812,12 +813,14 @@ def _verify_scheduler_token(x_scheduler_token: str | None = Header(default=None,
 
 @app.post("/v1/internal/scheduler/briefing", response_model=RunResponse, status_code=status.HTTP_201_CREATED)
 def scheduler_daily_briefing(response: Response, _: None = Depends(_verify_scheduler_token), session: Session = Depends(db)) -> RunResponse:
-    """Service-authenticated scheduled daily briefing endpoint (KST 08:00)."""
+    """Service-authenticated hourly scheduled briefing endpoint (KST)."""
     owner = os.getenv("DEFAULT_DEMO_USER", "demo-user")
     profile = ensure_profile(session, owner)
     expire_runs(session, owner)
-    today_kst = now().astimezone(ZoneInfo("Asia/Seoul")).date().isoformat()
-    key = f"scheduler-{today_kst}-{owner}"
+    now_kst = now().astimezone(ZoneInfo("Asia/Seoul"))
+    today_kst = now_kst.date().isoformat()
+    hour_kst = now_kst.strftime("%Y-%m-%d-%H")
+    key = f"scheduler-{hour_kst}-{owner}"
     existing = session.scalar(select(Run).where(Run.owner_id == owner, Run.request_key == key))
     if existing:
         response.status_code = 200
