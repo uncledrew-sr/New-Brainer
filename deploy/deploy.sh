@@ -57,26 +57,32 @@ gcloud builds submit \
 # Deploy Backend to Cloud Run
 echo "[4/4] Deploying Backend to Cloud Run..."
 BACKEND_ENV_VARS="ALLOW_DEMO_AUTH=${ALLOW_DEMO_AUTH:-true},APP_ENV=production,TECH_SOURCE_APPROVED=true,GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.5-flash-lite}"
-if [ -n "${GEMINI_API_KEY:-}" ]; then
-  BACKEND_ENV_VARS="${BACKEND_ENV_VARS},GEMINI_API_KEY=${GEMINI_API_KEY}"
-elif [ -f "backend/.env" ] && grep -q "^GEMINI_API_KEY=" "backend/.env"; then
-  _KEY=$(grep "^GEMINI_API_KEY=" "backend/.env" | cut -d '=' -f2- | tr -d '"\r\n ')
-  if [ -n "${_KEY}" ]; then
-    BACKEND_ENV_VARS="${BACKEND_ENV_VARS},GEMINI_API_KEY=${_KEY}"
-  fi
-fi
 
 CLOUDSQL_INSTANCE="${PROJECT_ID}:${REGION}:new-brainer-db"
 BACKEND_EXTRA_ARGS=()
+SECRET_MOUNTS=()
 
 if gcloud secrets describe new-brainer-db-url --project="${PROJECT_ID}" >/dev/null 2>&1; then
   echo "Attaching Cloud SQL instance '${CLOUDSQL_INSTANCE}' and Secret Manager 'new-brainer-db-url'..."
-  BACKEND_EXTRA_ARGS+=(
-    --add-cloudsql-instances="${CLOUDSQL_INSTANCE}"
-    --set-secrets="DATABASE_URL=new-brainer-db-url:latest"
-  )
+  BACKEND_EXTRA_ARGS+=(--add-cloudsql-instances="${CLOUDSQL_INSTANCE}")
+  SECRET_MOUNTS+=("DATABASE_URL=new-brainer-db-url:latest")
 elif [ -n "${DATABASE_URL:-}" ]; then
   BACKEND_ENV_VARS="${BACKEND_ENV_VARS},DATABASE_URL=${DATABASE_URL}"
+fi
+
+if gcloud secrets describe gemini-api-key --project="${PROJECT_ID}" >/dev/null 2>&1; then
+  echo "Mounting Secret Manager 'gemini-api-key'..."
+  SECRET_MOUNTS+=("GEMINI_API_KEY=gemini-api-key:latest")
+fi
+
+if gcloud secrets describe scheduler-token --project="${PROJECT_ID}" >/dev/null 2>&1; then
+  echo "Mounting Secret Manager 'scheduler-token'..."
+  SECRET_MOUNTS+=("SCHEDULER_TOKEN=scheduler-token:latest")
+fi
+
+if [ ${#SECRET_MOUNTS[@]} -gt 0 ]; then
+  SECRET_CSV=$(IFS=,; echo "${SECRET_MOUNTS[*]}")
+  BACKEND_EXTRA_ARGS+=(--set-secrets="${SECRET_CSV}")
 fi
 
 gcloud run deploy new-brainer-backend \

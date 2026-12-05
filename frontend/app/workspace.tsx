@@ -122,6 +122,7 @@ export default function Workspace({ section }: { section: Section }) {
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState("");
   const [agentSidebarOpen, setAgentSidebarOpen] = useState(true);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
   const input = useRef<HTMLInputElement | null>(null);
   const activityEndRef = useRef<HTMLDivElement | null>(null);
@@ -473,9 +474,16 @@ export default function Workspace({ section }: { section: Section }) {
 
   return (
     <div className={`app-shell ${agentSidebarOpen ? "with-agent-sidebar" : ""}`}>
-      <aside className="sidebar">
+      {mobileNavOpen && (
+        <div
+          className="mobile-nav-backdrop"
+          onClick={() => setMobileNavOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+      <aside className={`sidebar ${mobileNavOpen ? "mobile-open" : ""}`}>
         <div className="sidebar-top">
-          <Link href="/" className="brand">
+          <Link href="/" className="brand" onClick={() => setMobileNavOpen(false)}>
             <img className="figma-icon" src="/figma/4f126.svg" alt="" /> New Brainer
           </Link>
           <nav className="main-nav">
@@ -484,7 +492,12 @@ export default function Workspace({ section }: { section: Section }) {
               ["/brain", "Second Brain", "brain"],
               ["/sources", "Sources", "sources"],
             ].map(([href, label, key]) => (
-              <Link key={href} href={href} className={`nav-item ${section === key ? "active" : ""}`}>
+              <Link
+                key={href}
+                href={href}
+                className={`nav-item ${section === key ? "active" : ""}`}
+                onClick={() => setMobileNavOpen(false)}
+              >
                 <img
                   className="figma-icon"
                   src={`/figma/${key === "home" ? "20ef9" : key === "brain" ? "5c8bf" : "537c9"}.svg`}
@@ -496,7 +509,7 @@ export default function Workspace({ section }: { section: Section }) {
           </nav>
           <div className="category-title">Knowledge Base</div>
           <div className="category-list">
-            <Link className="category" href="/brain">
+            <Link className="category" href="/brain" onClick={() => setMobileNavOpen(false)}>
               All Knowledge <em>{memories.length}</em>
             </Link>
             {["Tech & SDK", "AI & Career", "Finance"].map(label => (
@@ -504,20 +517,38 @@ export default function Workspace({ section }: { section: Section }) {
                 key={label}
                 className={`category ${activeCategory === label ? "active" : ""}`}
                 href={`/brain?category=${encodeURIComponent(label)}`}
+                onClick={() => setMobileNavOpen(false)}
               >
                 {label}
               </Link>
             ))}
           </div>
         </div>
-        <Link className={`settings-link ${section === "settings" ? "active" : ""}`} href="/settings">
+        <Link
+          className={`settings-link ${section === "settings" ? "active" : ""}`}
+          href="/settings"
+          onClick={() => setMobileNavOpen(false)}
+        >
           Settings
         </Link>
       </aside>
 
       <div className="workspace">
         <header className="topbar topbar-centered">
-          <div className="topbar-spacer" />
+          <div className="topbar-left-slot">
+            <button
+              type="button"
+              className="mobile-menu-btn"
+              onClick={() => setMobileNavOpen(!mobileNavOpen)}
+              aria-label="메뉴 열기"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="18" height="18">
+                <line x1="3" y1="6" x2="21" y2="6" />
+                <line x1="3" y1="12" x2="21" y2="12" />
+                <line x1="3" y1="18" x2="21" y2="18" />
+              </svg>
+            </button>
+          </div>
           <button className="quick-launch topbar-center-launch" onClick={openQuick}>
             <span>Search or Ask</span>
             <kbd>Cmd + K</kbd>

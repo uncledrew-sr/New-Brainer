@@ -778,3 +778,60 @@ def patch_source(source_id: str, payload: SourcePatch, owner: str = Depends(owne
     session.commit()
     return {"id": source.id, "enabled": source.enabled}
 
+
+def _verify_scheduler_token(x_scheduler_token: str | None = Header(default=None, alias="X-Scheduler-Token")) -> None:
+    expected = os.getenv("SCHEDULER_TOKEN", "")
+    if not expected or not x_scheduler_token or not secrets.compare_digest(x_scheduler_token, expected):
+        raise HTTPException(401, detail={"code": "scheduler_unauthorized", "message": "Invalid or missing scheduler token"})
+
+
+@app.post("/v1/internal/scheduler/briefing", response_model=RunResponse, status_code=status.HTTP_201_CREATED)
+def scheduler_daily_briefing(response: Response, _: None = Depends(_verify_scheduler_token), session: Session = Depends(db)) -> RunResponse:
+    """Service-authenticated scheduled daily briefing endpoint (KST 08:00)."""
+    owner = os.getenv("DEFAULT_DEMO_USER", "demo-user")
+    profile = ensure_profile(session, owner)
+    expire_runs(session, owner)
+    today_kst = now().astimezone(ZoneInfo("Asia/Seoul")).date().isoformat()
+    key = f"scheduler-{today_kst}-{owner}"
+    existing = session.scalar(select(Run).where(Run.owner_id == owner, Run.request_key == key))
+    if existing:
+        response.status_code = 200
+        stored = public_result(existing.result_json)
+        return RunResponse(run_id=existing.id, state=existing.state, result=stored, evidence_refs=stored.get("evidence_refs", []), memory_refs=stored.get("memory_refs", []))
+    selected_domains = ", ".join(_parse_domains(profile))
+    goal_text = profile.goal or "핵심 변경사항 확인"
+    payload = RunRequest(question=f"{today_kst} 정기 브리핑: 관심 분야({selected_domains})와 목표('{goal_text}') 기준 최신 변경사항을 조사·분석해 주세요.", intent=Intent.research)
+    hashed = input_hash(payload)
+    snapshot = {"sample": os.getenv("AGENT_MODE") == "sample", "intent": "research", "trigger": "scheduler", "_request": {"payload": payload.model_dump(mode="json")}}
+    run = Run(id=str(uuid.uuid4()), owner_id=owner, request_key=key, input_hash=hashed, state="running", started_at=now(), result_json=json.dumps(snapshot, ensure_ascii=False))
+    session.add(run)
+    session.commit()
+    source_query = select(Source).where(Source.owner_id == owner, Source.enabled.is_(True), Source.rights_state.in_(["verified", "sample"] if os.getenv("AGENT_MODE") == "sample" else ["verified"]), Source.id == source_key(owner, os.getenv("AGENT_MODE") == "sample"))
+    sources = list(session.scalars(source_query).all())
+    if not sources:
+        run.state = "failed"
+        run.ended_at = now()
+        run.result_json = json.dumps({"code": "no_enabled_sources", "sample": snapshot["sample"], "intent": "research"})
+        session.commit()
+        raise HTTPException(403, detail={"code": "no_enabled_sources", "message": "no verified source is enabled", "run_id": run.id})
+    threading.Thread(target=_run_in_background, args=(run.id, payload.model_dump(mode="json"), owner, [s.id for s in sources]), daemon=True).start()
+    return RunResponse(run_id=run.id, state="running", result={"intent": "research", "sample": snapshot["sample"]}, evidence_refs=[], memory_refs=[])
+
+
+@app.post("/v1/internal/scheduler/cleanup-failed-runs")
+def cleanup_failed_runs(_: None = Depends(_verify_scheduler_token), session: Session = Depends(db)) -> dict[str, Any]:
+    """Remove failed/partial test runs not referenced by any saved Memory."""
+    owner = os.getenv("DEFAULT_DEMO_USER", "demo-user")
+    protected_run_ids = set(session.scalars(select(Memory.origin_run_id).where(Memory.owner_id == owner)).all())
+    bad_runs = list(session.scalars(select(Run).where(Run.owner_id == owner, Run.state.in_(["failed", "cancelled", "partial"]))).all())
+    removed = 0
+    for run in bad_runs:
+        if run.id in protected_run_ids:
+            continue
+        session.execute(delete(Decision).where(Decision.run_id == run.id))
+        session.execute(delete(RunEvent).where(RunEvent.run_id == run.id))
+        session.delete(run)
+        removed += 1
+    session.commit()
+    return {"removed_runs": removed, "protected_runs": len(protected_run_ids)}
+

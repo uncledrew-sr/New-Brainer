@@ -202,3 +202,15 @@ def test_settings_domains_persistence():
     assert patched.json()["goal"] == "AI SDK 및 금융 동향 추적"
 
 
+def test_scheduler_briefing_auth_and_idempotency(monkeypatch):
+    monkeypatch.setenv("SCHEDULER_TOKEN", "test-scheduler-secret")
+    assert client.post("/v1/internal/scheduler/briefing").status_code == 401
+    assert client.post("/v1/internal/scheduler/briefing", headers={"X-Scheduler-Token": "wrong"}).status_code == 401
+    first = client.post("/v1/internal/scheduler/briefing", headers={"X-Scheduler-Token": "test-scheduler-secret"})
+    assert first.status_code == 201
+    run_id = first.json()["run_id"]
+    second = client.post("/v1/internal/scheduler/briefing", headers={"X-Scheduler-Token": "test-scheduler-secret"})
+    assert second.status_code == 200
+    assert second.json()["run_id"] == run_id
+
+

@@ -1018,3 +1018,110 @@ button, input, textarea { font: inherit; }
   background: var(--surface-2);
   border-radius: 8px;
 }
+
+
+/* ==========================================================================
+   Mobile & Tablet Responsive Layout
+   ========================================================================== */
+.topbar-left-slot {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.mobile-menu-btn {
+  display: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--primary);
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.mobile-nav-backdrop {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .mobile-menu-btn {
+    display: inline-flex;
+  }
+  .mobile-nav-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(4, 4, 8, 0.65);
+    backdrop-filter: blur(4px);
+    z-index: 39;
+  }
+  .sidebar {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    z-index: 40;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+    box-shadow: 16px 0 40px rgba(0, 0, 0, 0.5);
+  }
+  .sidebar.mobile-open {
+    transform: translateX(0);
+  }
+  .agent-sidebar {
+    position: fixed;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: min(360px, 100vw);
+    z-index: 38;
+    box-shadow: -16px 0 40px rgba(0, 0, 0, 0.55);
+  }
+  .topbar {
+    padding: 0 16px;
+    gap: 10px;
+  }
+  .topbar-center-launch {
+    width: 100%;
+    min-width: 0;
+  }
+  .main-content {
+    padding: 24px 16px 80px;
+  }
+  .brain-layout {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  .source-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .domain-checkbox-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar-center-launch kbd {
+    display: none;
+  }
+  .title-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+  }
+  .title-row h1 {
+    font-size: 28px;
+  }
+  .answer-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .brief-footer,
+  .detail-footer {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .brief-footer button {
+    margin-left: 0;
+  }
+}
