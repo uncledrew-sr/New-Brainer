@@ -1061,7 +1061,6 @@ export default function Workspace({ section }: { section: Section }) {
               <div className="section-heading">
                 <div>
                   <h1>Connected Sources</h1>
-                  <p>공식 검증이 완료된 출처만 Orchestrator의 자율 수집에 사용됩니다.</p>
                 </div>
               </div>
               <div className="source-grid">
@@ -1097,7 +1096,6 @@ export default function Workspace({ section }: { section: Section }) {
               <h1>Settings</h1>
               <div className="review-card">
                 <h2>관심 분야 선택 (Domains)</h2>
-                <p>Briefing과 Orchestrator가 우선 탐색할 개인 관심 분야를 선택하세요. 비활성화된 분야는 우측 Agent Activity에 표시됩니다.</p>
                 <div className="domain-checkbox-grid">
                   {DOMAIN_OPTIONS.map(opt => {
                     const active = domains.includes(opt.key);
@@ -1121,7 +1119,6 @@ export default function Workspace({ section }: { section: Section }) {
 
               <div className="review-card">
                 <h2>세부 관심 키워드 선택</h2>
-                <p>선택한 키워드(초록색 활성)를 기준으로 에이전트가 정보 수집과 저장 여부를 판단합니다.</p>
                 <div className="keyword-groups-wrap">
                   {KEYWORD_GROUPS.map(group => (
                     <div key={group.domain} className="keyword-group-row">
@@ -1145,9 +1142,6 @@ export default function Workspace({ section }: { section: Section }) {
                     </div>
                   ))}
                 </div>
-                <small className="saved-goal-preview">
-                  저장된 관심 목표: {goal || "선택된 키워드 없음 (분야 기본 기준으로 탐색)"}
-                </small>
               </div>
 
               <div className="review-actions">
@@ -1243,9 +1237,7 @@ export default function Workspace({ section }: { section: Section }) {
                 </div>
               ))
             ) : (
-              <p className="activity-empty">
-                실행된 에이전트 기록이 없습니다. '정보 수집 명령'을 누르거나 Quick Brain에서 질의를 실행하면 각 에이전트 상태와 단계별 로그가 표시됩니다.
-              </p>
+              <p className="activity-empty">실행 기록이 없습니다.</p>
             )}
           </div>
       </aside>

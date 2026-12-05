@@ -1,36 +1,18 @@
-# 개발 순서와 완료 판정
+# 구현 현황 및 확장 로드맵 (ROADMAP)
 
-기획서의 목표 일정은 2026년 12월 4일 마감, 12월 5일 시연이다. 아래 단계는 앞으로 확인할 작업이다.
+## 구현 완료 영역
 
-| 순서 | 작업 | 통과 증거 |
+| 영역 | 상태 | 구현 내용 |
 | --- | --- | --- |
-| 1 · 명세 및 시안 | Stitch에서 화면 생성, Figma 검토, DESIGN v1.0 확정 | 데스크톱 네 화면과 공통 오버레이에서 출처·기억·실행 전환 점검 |
-| 2 · 데이터·실행 기반 | Tech 공식 출처 하나의 권리와 접근성, ADK 위임·반환, Gemini 인증, DB 연결 검증 | 승인 근거, 실제 응답, 테스트 실행 ID |
-| 3 · 핵심 종단 흐름 | 네 Agent 연결, 저장·중복 제외·재검색, Home 브리핑 | 같은 자료로 두 번 실행한 판단 기록과 재접속 후 원문 링크 |
-| 4 · 제품 검수 및 배포 | 네 화면 통합, 권한·실패·데스크톱 상태 검수, Cloud Run·Cloud SQL 연결 | 배포 URL에서 PRD P1–P7 결과, 실제 로그와 실패 목록 |
-| 5 · 시연 | 하나의 관심 목표로 조사 → 기억 → 비교를 수행 | 실행 ID, 저장 이유, 재검색 결과, 조건부 제안을 차례로 제시 |
+| 클라우드 인프라 | 완료 | Cloud Run(Frontend/Backend), Cloud SQL(PostgreSQL 16), Secret Manager(7종), Cloud Build 배포 스크립트 |
+| 인증 및 세션 | 완료 | Google OAuth 로그인(`POST /v1/auth/google`), 서버 세션 토큰·쿠키, 사용자별 데이터 격리 |
+| 멀티 에이전트 파이프라인 | 완료 | `Orchestrator` -> `Tech \| Finance \| Career` 병렬 조회 -> `Intelligence Analyst` -> `Knowledge Curator` |
+| 공식 API 연동 (6종) | 완료 | `Vercel AI SDK`, `Google GenAI SDK`, `Next.js`, `Open DART`, `Finnhub`, `공공데이터포털 ALIO` |
+| 자동 스케줄러 | 완료 | GCP Cloud Scheduler (`0 * * * *`, `Asia/Seoul`) 1시간 주기 자동 수집 및 브리핑 갱신 |
+| 웹 UI 및 반응형 | 완료 | Spotlight `Quick Brain`, `Second Brain`, `Sources` API별 제어, `Settings` 24개 키워드(Indigo), `Agent Activity` 실시간 사이드바, 모바일 반응형 |
 
-12월 4일에는 외부 권한, 실제 저장과 재조회, 배포 접근 가능 여부를 먼저 판정한다. 검증 실패 시 실패 단계와 영향을 기록한다. 12월 5일에는 검증된 분야만 실제 시연하며, 디자인 예시는 별도로 표시한다.
+## 향후 확장 후보
 
-Finance는 토스증권 읽기 권한·이용권 검증 후, Career·Policy는 공식 데이터 검증 후 추가한다. Scheduler는 수동 실행 안정화 후 동의·중복 방지·정지·비용 제한을 한 묶음으로 검증한다. 일정·할 일 연동과 GKE 운영은 장기 검토 항목이다.
-
-
-## 2026-12-05 완료 현황
-
-| 영역 | 완료 상태 | 비고 |
-| --- | --- | --- |
-| 인프라 및 영속 DB | 완료 | Cloud Run + Cloud SQL(PostgreSQL 16) + Secret Manager(6종) |
-| 자동화 스케줄러 | 완료 | GCP Cloud Scheduler (`0 * * * *`, `Asia/Seoul`, 1시간 주기) |
-| 다분야 AI 에이전트 | 완료 | `Orchestrator` → `Tech \| Finance \| Career` 병렬 위임 → `Analyst` → `Curator` |
-| 공식 API 연동 | 완료 | Tech(GitHub), Finance(Open DART·Finnhub), Career(공공데이터포털 ALIO) |
-| 웹 프런트엔드 & 반응형 | 완료 | Spotlight Quick Brain, Second Brain, 우측 실시간 Agent Activity, 모바일 반응형 |
-
-모바일은 후속 범위로 이동한다. 승인된 Figma는 화면의 시각 기준이다. 클릭 연결이 없는 정적 프레임이므로 개발 앱에서 아래 순서로 동작을 완성한다.
-
-1. 기존 파일과 개발 환경을 확인하고 Next.js·TypeScript 웹, FastAPI 서버의 실행 기반을 구성한다. ADK·Gemini 인증, 공식 Tech 출처 하나, PostgreSQL 연결 가능 여부를 먼저 점검한다.
-2. 실제 Tech 조사 → Analyst 분석 → Curator 저장·중복 제외 → 재검색 경로를 우선 연결한다. 실행 ID와 출처·저장 결과로 확인한다.
-3. 공통 데스크톱 내비게이션, 네 화면, Quick Brain 입력·결과·닫기·후속 질문을 Figma 기준으로 구현하고 실제 API에 연결한다.
-4. 실행 전·변화 없음·로딩·부분 실패·근거 부족·저장 실패 상태를 구현한다. PRD P1–P7과 포커스·스크롤 복귀를 검증하고 1280px 기준 화면을 승인본과 대조한다.
-5. Cloud Run에서 같은 종단 과업을 수행해 배포 판정을 기록한다.
-
-구현 시작 시 저장 전 확인 옵션, 출처 검사 버튼의 권한과 API 동작을 확정한다. 현재 allow_save와 자동 저장 흐름을 첫 종단 구현 기준으로 제안하며, 수동 저장 승인은 후속 계약 결정 항목이다. Scheduler는 기존 확장 범위를 적용한다. 코드 구현은 사용자의 시작 요청 후 진행한다.
+- **신규 공식 출처 추가**: 정책·지원사업 공식 Open API 등 권리 검증이 완료된 신규 도메인 어댑터 확장
+- **맞춤형 Finnhub 종목 설정**: `Settings`에서 관심 해외 티커(예: `NVDA`, `AAPL`, `MSFT`)를 사용자가 직접 지정해 조회하도록 확장
+- **알림 채널 연동**: 중요 변화 감지 시 웹 푸시 또는 이메일 요약 발송

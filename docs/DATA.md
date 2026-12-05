@@ -1,28 +1,21 @@
-# 출처와 데이터 운영
+# 출처 및 데이터 운영 (DATA)
 
-## 2026-12-04 공식 변경 근거 보완
+## 활성화된 공식 검증 출처 (6종)
 
-공식 vercel/ai 저장소의 동일 커밋에서 packages/ai/package.json과 CHANGELOG.md 해당 버전 섹션을 조회한다. 안정 topic_key와 패키지 버전·해당 변경 내용 해시로 버전을 식별한다. 허용 필드는 버전·변경 발췌·원문 링크·커밋 SHA·수집 범위·조회 시각·Vercel 귀속이다. 변경 기록은 최대 2 MB를 읽고 발췌를 4,000자로 제한한다. 원문 링크와 Apache-2.0 귀속을 유지한다. 발행일은 확인되지 않으면 미상이다.
+`Sources` 화면에서 API 단위로 1:1 분리 관리하며, 사용자가 개별적으로 `Enable` / `Disable`할 수 있다.
 
-2026-12-04 실제 조회에서 커밋 67f696fb5743cda65670aeb6cbcc1b4994abdce2의 ai 7.1.0 변경 기록을 읽었다. 추가 조사용 공식 GitHub Releases 읽기도 성공했고 30건을 반환했다. 변경 기록과 태그 일치 여부를 별도로 판단하며 패키지 버전만으로 안정 배포나 React 호환성을 확정하지 않는다.
+| 출처 ID 접두어 | 출처명 | 분야 | 수집 대상 및 방식 |
+| --- | --- | --- | --- |
+| `vercel-ai-` | Vercel AI SDK | `tech` | `vercel/ai` 공식 GitHub `package.json` 및 `CHANGELOG.md` 버전 변경사항 |
+| `google-genai-` | Google GenAI SDK | `tech` | `googleapis/python-genai` 공식 GitHub 릴리스 노트 |
+| `nextjs-` | Next.js | `tech` | `vercel/next.js` 공식 GitHub 릴리스 노트 |
+| `finance-dart-` | Open DART | `finance` | 금융감독원 Open DART 최근 7일 상장사 주요 공시 목록 |
+| `finance-finnhub-` | Finnhub | `finance` | Finnhub 실시간 시세(Quote) 및 글로벌 테크·금융 뉴스(병렬 조회) |
+| `career-alio-` | 공공데이터포털 ALIO | `career` | 기획재정부 ALIO 공공기관 최신 채용 공고 |
 
-어댑터는 고정 api.github.com 및 raw.githubusercontent.com 경로를 사용하며 리다이렉트를 따르지 않는다. 모델은 URL 대신 changes/release 범위만 지정한다. GitHub 한도 오류는 retry_at을 저장하고 그 시각 전에는 재호출을 차단한다. 신규 실제 출처 활성화에는 TECH_SOURCE_APPROVED=true의 명시적 설정을 요구한다. 이 설정은 이용권 검토 기록을 대신하지 않는다. Finance·Career·Policy 어댑터는 등록하지 않는다.
+## 데이터 수집 및 저장 원칙
 
-## 2026-12-04 Tech 첫 연결
-
-Vercel 공식 `vercel/ai` 저장소의 `packages/ai/package.json`을 사용한다. 검토 근거는 https://github.com/vercel/ai/blob/main/LICENSE 와 https://github.com/vercel/ai/blob/main/packages/ai/package.json 이다. 저장소 Apache-2.0 라이선스와 패키지 license 필드를 확인했다. 허용 필드는 패키지명·버전·공식 링크·조회 시각이며 원문 전체를 저장하지 않는다. 배포 시 원문 링크와 Vercel 귀속을 유지한다. 실제 조회에서 name=ai, version=7.1.0을 확인했다. main 브랜치 메타데이터이므로 npm 안정 릴리스·변경 내역·호환성을 추론하지 않는다. 발행일은 미상이다.
-
-MVP 검증 단위는 목표 하나와 사용 가능한 공식 Tech 출처 하나다. 출처 후보, 이용 조건 확인, 실제 성공한 읽기 호출을 각각 기록한다. 현재 문서는 API 접근권이나 사용권 획득을 증명하지 않는다.
-
-| 분야 | 후보와 필요한 확인 | 활성화 판정 |
-| --- | --- | --- |
-| Tech | 공식 릴리스 노트·공식 피드. 접근 방식, 호출 제한, 요약·저장·표시 범위와 원문 식별자 확인 | 허용된 샘플 한 건을 실제 조회하고 원문까지 역추적 |
-| Finance | 토스증권 읽기 전용 API. 문서·권한 범위·계정 접근, 이용 목적, 저장·재표시 권리와 한도 확인 | 권리 기록과 성공한 읽기 응답이 모두 있을 때만 활성화. 주문·거래 도구 제외 |
-| Career | 공식 채용·학교 공지. 대상, 마감, 수정·철회 시각, 활용 범위 확인 | 실제 공고와 원문의 대상·날짜 대조 후 활성화 |
-| Policy | 정부·지자체 공식 공고. 지역, 자격, 기간, 개정 시점과 활용 범위 확인 | 공식 기록에서 조건과 유효기간을 검증한 경우 활성화 |
-
-각 출처의 승인 기록에는 근거 URL, 검토일, 허용 필드, 보관 조건, 검토 결과를 남긴다. 접근 철회나 조건 변경 시 신규 수집을 중지하고 기존 데이터의 보관·표시 조건을 재검토한다.
-
-수집 시 원문 URL을 정규화하고 제목·발행 시각·조회 시각을 분리한다. 발행일이 없으면 미상으로 표시한다. 기본 저장 대상은 허용된 요약과 원문 링크다. 동일 사건의 여러 출처는 독립 근거로 묶고, 상충하는 조건은 양쪽 출처와 함께 보류한다. 쿼터 초과 시 재시도 가능 시각을 존중하고 마지막 성공 시점을 표시한다. 원문 단절은 확인 실패로 기록한다.
-
-개인 목표와 기억은 사용자별로 분리한다. 외부 모델에 보내는 내용은 현재 과업에 필요한 범위로 줄인다. 시연용 샘플에는 예시 표시를 하고 실제 조회 성공률 집계에서 제외한다.
+- **URL 정규화 및 귀속**: 모든 근거는 원문 링크(`canonical_url`), 제목, 조회 시각(`fetched_at`), 출처 귀속을 보존하며, 긴 URL은 프런트엔드에서 줄바꿈(`overflow-wrap: anywhere`) 처리한다.
+- **중복 방지**: 출처별로 `topic_key`와 `version_key`를 생성해 동일 버전의 반복 수집 시 기억을 중복 생성하지 않고 `excluded`로 기록한다.
+- **타임스탬프 갱신**: 브리핑 또는 조사 실행이 성공하면 해당 실행에서 실제로 활용된 활성 검증 출처의 `last_success_at`을 갱신해 `Sources`의 `Last checked`에 반영한다.
+- **소유권 격리**: 모든 `Source`, `Evidence`, `Memory`, `Run`, `Decision` 레코드는 `owner_id` 단위로 분리 저장되며 타 사용자의 데이터에 접근할 수 없다.
