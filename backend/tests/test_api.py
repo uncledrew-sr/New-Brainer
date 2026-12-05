@@ -190,3 +190,14 @@ def test_async_briefing_run_and_saved_items_filter():
     assert any(item["run_id"] == run_id and item["result"]["decision"] == "saved" for item in briefing["items"])
 
 
+def test_settings_domains_persistence():
+    user = {"X-Demo-User": "domain-owner"}
+    res = client.get("/v1/settings", headers=user)
+    assert res.status_code == 200
+    assert res.json()["domains"] == ["tech"]
+    patched = client.patch("/v1/settings", headers=user, json={"domains": ["tech", "finance", "career"], "goal": "AI SDK 및 금융 동향 추적"})
+    assert patched.status_code == 200
+    assert patched.json()["domains"] == ["tech", "finance", "career"]
+    assert patched.json()["goal"] == "AI SDK 및 금융 동향 추적"
+
+

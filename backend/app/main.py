@@ -22,7 +22,7 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
 from sqlalchemy.exc import IntegrityError
@@ -62,7 +62,18 @@ class RunRequest(BaseModel):
 
 class SettingsPatch(BaseModel):
     goal: str | None = Field(default=None, max_length=1000)
+    domains: list[Literal["tech", "finance", "career"]] | None = None
     allow_save: bool | None = None
+
+
+def _parse_domains(profile: Profile) -> list[str]:
+    try:
+        parsed = json.loads(getattr(profile, "domains", '["tech"]') or '["tech"]')
+        if isinstance(parsed, list) and parsed:
+            return [d for d in parsed if d in {"tech", "finance", "career"}] or ["tech"]
+    except (ValueError, TypeError):
+        pass
+    return ["tech"]
 
 
 class SourcePatch(BaseModel):
@@ -101,6 +112,11 @@ class UserMeResponse(BaseModel):
 @asynccontextmanager
 async def lifespan(app):
     Base.metadata.create_all(bind=engine)
+    from sqlalchemy import inspect as sa_inspect, text
+    with engine.begin() as conn:
+        cols = [c["name"] for c in sa_inspect(conn).get_columns("profiles")]
+        if "domains" not in cols:
+            conn.execute(text("ALTER TABLE profiles ADD COLUMN domains TEXT NOT NULL DEFAULT '[\"tech\"]'"))
     with SessionLocal() as session:
         expire_runs(session)
     yield
@@ -301,7 +317,7 @@ def execute_run(session: Session, run: Run, payload: RunRequest, profile: Profil
             parent = session.get(Run, payload.parent_run_id)
             context += "\nPrevious validated result: " + parent.result_json
             session.commit()
-        evidence_data, analysis = asyncio.run(investigate(context, lambda query: search_memories(run.owner_id, query, payload.memory_ids), lambda *event: record_activity(run.id, *event), goal=profile.goal, intent=payload.intent.value, allow_save=profile.allow_save, lookup=approved_lookup, max_calls=11 if automatic else 12, timeout=80 if automatic else 90))
+        evidence_data, analysis = asyncio.run(investigate(context, lambda query: search_memories(run.owner_id, query, payload.memory_ids), lambda *event: record_activity(run.id, *event), goal=profile.goal, domains=_parse_domains(profile), intent=payload.intent.value, allow_save=profile.allow_save, lookup=approved_lookup, max_calls=11 if automatic else 12, timeout=80 if automatic else 90))
     if not evidence_data:
         session.refresh(run, with_for_update=True)
         if run.state != "running":
@@ -661,7 +677,9 @@ def trigger_daily_briefing(response: Response, owner: str = Depends(owner_id), s
     profile = ensure_profile(session, owner)
     expire_runs(session, owner)
     today_kst = now().astimezone(ZoneInfo("Asia/Seoul")).date().isoformat()
-    payload = RunRequest(question=f"{today_kst} 기준 승인된 출처의 최신 변경사항을 자율적으로 조사·분석하여 저장 가치가 있는 지식을 브리핑으로 생성해 주세요.", intent=Intent.research)
+    selected_domains = ", ".join(_parse_domains(profile))
+    goal_text = profile.goal or "핵심 변경사항 확인"
+    payload = RunRequest(question=f"{today_kst} 기준 관심 분야({selected_domains})와 목표('{goal_text}')에 맞춰 승인된 출처의 최신 변경사항을 조사·분석하고 저장 가치가 있는 지식을 브리핑으로 생성해 주세요.", intent=Intent.research)
     key = f"briefing-{today_kst}-{uuid.uuid4()}"
     hashed = input_hash(payload)
     snapshot = {"sample": os.getenv("AGENT_MODE") == "sample", "intent": "research", "_request": {"payload": payload.model_dump(mode="json")}}
@@ -704,7 +722,7 @@ def delete_memory(memory_id: str, owner: str = Depends(owner_id), session: Sessi
 @app.get("/v1/settings")
 def get_settings(owner: str = Depends(owner_id), session: Session = Depends(db)) -> dict[str, Any]:
     profile = ensure_profile(session, owner)
-    return {"goal": profile.goal, "allow_save": profile.allow_save, "timezone": profile.timezone}
+    return {"goal": profile.goal, "domains": _parse_domains(profile), "allow_save": profile.allow_save, "timezone": profile.timezone}
 
 
 @app.patch("/v1/settings")
@@ -712,10 +730,13 @@ def patch_settings(payload: SettingsPatch, owner: str = Depends(owner_id), sessi
     profile = ensure_profile(session, owner)
     if payload.goal is not None:
         profile.goal = payload.goal
+    if payload.domains is not None:
+        unique_domains = list(dict.fromkeys(payload.domains)) or ["tech"]
+        profile.domains = json.dumps(unique_domains)
     if payload.allow_save is not None:
         profile.allow_save = payload.allow_save
     session.commit()
-    return {"goal": profile.goal, "allow_save": profile.allow_save, "timezone": profile.timezone}
+    return {"goal": profile.goal, "domains": _parse_domains(profile), "allow_save": profile.allow_save, "timezone": profile.timezone}
 
 
 @app.get("/v1/sources")

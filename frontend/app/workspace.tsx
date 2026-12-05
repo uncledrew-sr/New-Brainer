@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-type Section = "home" | "brain" | "sources";
+type Section = "home" | "brain" | "sources" | "settings";
+type DomainKey = "tech" | "finance" | "career";
 type Memory = {
   id: string;
   title: string;
@@ -35,6 +36,7 @@ type Run = {
     decision_reason?: string;
     relevance?: string;
     code?: string;
+    message?: string;
     observation?: string;
     evidence_refs?: { title: string; url: string }[];
     memory_refs?: { id: string; title: string }[];
@@ -50,6 +52,12 @@ type Activity = {
   reason: string;
   occurred_at?: string;
 };
+
+const DOMAIN_OPTIONS: { key: DomainKey; label: string; desc: string }[] = [
+  { key: "tech", label: "Tech", desc: "공식 SDK, GitHub 릴리스, 프레임워크 변경사항" },
+  { key: "finance", label: "Finance", desc: "금융 시장 동향, 증권 API 및 거시경제 지표" },
+  { key: "career", label: "Career", desc: "채용 공고, 커리어 전환 및 정책/지원사업" },
+];
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
@@ -91,6 +99,9 @@ export default function Workspace({ section }: { section: Section }) {
   const params = useSearchParams();
   const [memories, setMemories] = useState<Memory[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
+  const [goal, setGoal] = useState("");
+  const [draftGoal, setDraftGoal] = useState("");
+  const [domains, setDomains] = useState<DomainKey[]>(["tech"]);
   const [run, setRun] = useState<Run | null>(null);
   const [activity, setActivity] = useState<Activity[]>([]);
   const [query, setQuery] = useState(params.get("q") || "");
@@ -111,35 +122,50 @@ export default function Workspace({ section }: { section: Section }) {
 
   const date = params.get("date") || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" });
 
-  const loadBriefings = useCallback(async (targetDate: string) => {
-    try {
-      const data = await api<{
-        items: typeof briefings;
-        saved_items?: typeof briefings;
-        status: string;
-      }>(`/v1/briefings?date=${targetDate}`);
-      const approved = data.saved_items || data.items.filter(item => item.state === "succeeded" && item.result.decision === "saved");
-      setBriefings(approved);
-      setBriefingStatus(data.status);
-      const latestRun = data.items[0];
-      if (latestRun && !run) {
-        api<Run & { activities: Activity[] }>(`/v1/runs/${latestRun.run_id}`)
-          .then(detail => setActivity(detail.activities || []))
-          .catch(() => {});
+  const loadBriefings = useCallback(
+    async (targetDate: string) => {
+      try {
+        const data = await api<{
+          items: typeof briefings;
+          saved_items?: typeof briefings;
+          status: string;
+        }>(`/v1/briefings?date=${targetDate}`);
+        const approved =
+          data.saved_items || data.items.filter(item => item.state === "succeeded" && item.result.decision === "saved");
+        setBriefings(approved);
+        setBriefingStatus(data.status);
+        const latestRun = data.items[0];
+        if (latestRun && !run) {
+          api<Run & { activities: Activity[] }>(`/v1/runs/${latestRun.run_id}`)
+            .then(detail => {
+              setRun(detail);
+              setActivity(detail.activities || []);
+            })
+            .catch(() => {});
+        }
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : "브리핑을 불러오지 못했습니다.");
       }
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "브리핑을 불러오지 못했습니다.");
-    }
-  }, [run]);
+    },
+    [run],
+  );
 
   const loadUserData = useCallback(() => {
     Promise.allSettled([
+      api<{ goal: string; domains?: DomainKey[] }>("/v1/settings"),
       api<{ items: Memory[] }>("/v1/memories"),
       api<{ items: Source[] }>("/v1/sources"),
-    ]).then(([saved, connected]) => {
+    ]).then(([settings, saved, connected]) => {
+      if (settings.status === "fulfilled") {
+        setGoal(settings.value.goal || "");
+        setDraftGoal(settings.value.goal || "");
+        if (settings.value.domains && settings.value.domains.length > 0) {
+          setDomains(settings.value.domains);
+        }
+      }
       if (saved.status === "fulfilled") setMemories(saved.value.items);
       if (connected.status === "fulfilled") setSources(connected.value.items);
-      if ([saved, connected].some(r => r.status === "rejected")) {
+      if ([settings, saved, connected].some(r => r.status === "rejected")) {
         setNotice("일부 정보를 불러오지 못했습니다. API 상태를 확인해 주세요.");
       }
     });
@@ -165,7 +191,7 @@ export default function Workspace({ section }: { section: Section }) {
     activityEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activity.length]);
 
-  const pollRun = useCallback(async (runId: string, onComplete?: (finalRun: Run) => void) => {
+  const pollRun = useCallback(async (runId: string) => {
     let current = await api<Run & { activities: Activity[] }>(`/v1/runs/${runId}`);
     setRun(current);
     setActivity(current.activities || []);
@@ -175,7 +201,6 @@ export default function Workspace({ section }: { section: Section }) {
       setRun(current);
       setActivity(current.activities || []);
     }
-    if (onComplete) onComplete(current);
     return current;
   }, []);
 
@@ -190,7 +215,7 @@ export default function Workspace({ section }: { section: Section }) {
       setBriefingStatus("running");
       const finished = await pollRun(started.run_id);
       if (finished.state === "failed") {
-        setNotice("데일리 브리핑 생성에 실패했습니다. 우측 에이전트 활동을 확인해 주세요.");
+        setNotice(finished.result.message || "데일리 브리핑 생성에 실패했습니다. 우측 에이전트 활동을 확인해 주세요.");
       }
       await Promise.all([
         loadBriefings(date),
@@ -229,7 +254,7 @@ export default function Workspace({ section }: { section: Section }) {
       pendingRequest.current = null;
       sessionStorage.removeItem("new-brainer-pending");
       if (finalRun.state === "failed") {
-        setNotice("실행을 완료하지 못했습니다. 우측 에이전트 활동 내역을 확인해 주세요.");
+        setNotice(finalRun.result.message || "실행을 완료하지 못했습니다. 우측 에이전트 활동 내역을 확인해 주세요.");
       }
       const saved = await api<{ items: Memory[] }>("/v1/memories");
       setMemories(saved.items);
@@ -257,6 +282,31 @@ export default function Workspace({ section }: { section: Section }) {
     } finally {
       setWorking(false);
     }
+  }
+
+  async function saveSettings() {
+    try {
+      const nextDomains = domains.length > 0 ? domains : (["tech"] as DomainKey[]);
+      const res = await api<{ goal: string; domains: DomainKey[] }>("/v1/settings", {
+        method: "PATCH",
+        body: JSON.stringify({ goal: draftGoal.trim(), domains: nextDomains }),
+      });
+      setGoal(res.goal);
+      setDomains(res.domains);
+      setNotice("관심 분야 및 개인 목표 설정이 저장되었습니다.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "설정 저장에 실패했습니다.");
+    }
+  }
+
+  function toggleDomain(key: DomainKey) {
+    setDomains(prev => {
+      if (prev.includes(key)) {
+        if (prev.length === 1) return prev;
+        return prev.filter(d => d !== key);
+      }
+      return [...prev, key];
+    });
   }
 
   async function toggleSource(source: Source) {
@@ -290,18 +340,6 @@ export default function Workspace({ section }: { section: Section }) {
         event.preventDefault();
         opener.current = document.activeElement as HTMLElement;
         setQuick("commands");
-      }
-      if (quick === "commands" && (event.metaKey || event.ctrlKey)) {
-        if (event.key === "1") {
-          event.preventDefault();
-          research("recall");
-        } else if (event.key === "2") {
-          event.preventDefault();
-          research("compare");
-        } else if (event.key === "3") {
-          event.preventDefault();
-          research("research");
-        }
       }
       if (event.key === "Escape") setQuick("closed");
       const dialog = document.querySelector('[role="dialog"]');
@@ -366,22 +404,43 @@ export default function Workspace({ section }: { section: Section }) {
   const visibleMemories = memories.filter(item =>
     `${item.title} ${item.summary}`.toLowerCase().includes(query.toLowerCase()),
   );
-  const quickMatchingMemories = memories.filter(item =>
-    !question.trim() || `${item.title} ${item.summary}`.toLowerCase().includes(question.toLowerCase()),
+  const quickMatchingMemories = memories.filter(
+    item => !question.trim() || `${item.title} ${item.summary}`.toLowerCase().includes(question.toLowerCase()),
   );
 
-  // Determine real-time agent node statuses from activity events
-  const getAgentStatus = (actorName: string): "active" | "done" | "inactive" | "idle" => {
-    if (actorName === "finance" || actorName === "career") {
-      const hasEvents = activity.some(e => e.actor === actorName);
-      if (!hasEvents) return "inactive";
+  const getAgentInfo = (
+    actorName: string,
+  ): { status: "active" | "done" | "inactive" | "failed" | "idle"; latestReason: string } => {
+    const actorEvents = activity.filter(
+      e => e.actor === actorName || (actorName === "orchestrator" && e.actor === "server"),
+    );
+    if (actorEvents.length === 0) {
+      if ((actorName === "finance" || actorName === "career") && !domains.includes(actorName as DomainKey)) {
+        return { status: "inactive", latestReason: "Settings에서 비활성화된 분야" };
+      }
+      if (actorName === "finance" || actorName === "career") {
+        return { status: "idle", latestReason: "공식 출처 연동 대기 / 호출 대기" };
+      }
+      return { status: "idle", latestReason: "대기 중" };
     }
-    const actorEvents = activity.filter(e => e.actor === actorName || (actorName === "orchestrator" && e.actor === "server"));
-    if (actorEvents.length === 0) return "idle";
     const lastEvent = actorEvents[actorEvents.length - 1];
-    if (lastEvent.outcome === "started" && (working || run?.state === "running")) return "active";
-    return "done";
+    if (lastEvent.outcome === "failed") {
+      return { status: "failed", latestReason: lastEvent.reason };
+    }
+    if (lastEvent.outcome === "started" && (working || run?.state === "running")) {
+      return { status: "active", latestReason: lastEvent.reason };
+    }
+    return { status: "done", latestReason: lastEvent.reason };
   };
+
+  const agentDefs = [
+    { key: "orchestrator", name: "Orchestrator", role: "자율 판단 및 분야 위임" },
+    { key: "tech", name: "Tech", role: "공식 SDK / GitHub" },
+    { key: "finance", name: "Finance", role: "금융 / 시장 동향" },
+    { key: "career", name: "Career", role: "채용 / 정책" },
+    { key: "analyst", name: "Analyst", role: "사실·트레이드오프 분석" },
+    { key: "curator", name: "Curator", role: "중복 검증 및 저장" },
+  ];
 
   return (
     <div className={`app-shell ${agentSidebarOpen ? "with-agent-sidebar" : ""}`}>
@@ -418,33 +477,22 @@ export default function Workspace({ section }: { section: Section }) {
             ))}
           </div>
         </div>
+        <Link className={`settings-link ${section === "settings" ? "active" : ""}`} href="/settings">
+          Settings
+        </Link>
       </aside>
 
       <div className="workspace">
-        <header className="topbar">
-          <div className="search-box spotlight-mini-pill" onClick={section === "home" ? openQuick : undefined}>
-            <img className="figma-icon" src="/figma/49ebf.svg" alt="" />
-            <input
-              placeholder={section === "sources" ? "Filter providers or domains..." : "Search Second Brain..."}
-              value={section === "sources" ? sourceQuery : query}
-              onChange={event =>
-                section === "sources" ? setSourceQuery(event.target.value) : setQuery(event.target.value)
-              }
-              onKeyDown={event => {
-                if (event.key === "Enter" && section !== "sources") {
-                  router.push(`/brain?q=${encodeURIComponent(query)}`);
-                }
-              }}
-            />
-          </div>
-          <div className="topbar-actions">
-            <button className="quick-launch" onClick={openQuick}>
-              <span>Search or Ask</span>
-              <kbd>Cmd + K</kbd>
-            </button>
+        <header className="topbar topbar-centered">
+          <div className="topbar-spacer" />
+          <button className="quick-launch topbar-center-launch" onClick={openQuick}>
+            <span>Search or Ask</span>
+            <kbd>Cmd + K</kbd>
+          </button>
+          <div className="topbar-actions topbar-right">
             <button
               type="button"
-              className={`auth-btn ${agentSidebarOpen ? "login-btn" : ""}`}
+              className="agent-toggle-btn"
               onClick={() => setAgentSidebarOpen(!agentSidebarOpen)}
               title="실시간 에이전트 활동 사이드바"
             >
@@ -470,12 +518,7 @@ export default function Workspace({ section }: { section: Section }) {
                   </label>
                   <h1>Daily Briefing</h1>
                 </div>
-                <button
-                  type="button"
-                  className="btn-ask-quick"
-                  onClick={triggerDailyBriefing}
-                  disabled={working}
-                >
+                <button type="button" className="btn-ask-quick" onClick={triggerDailyBriefing} disabled={working}>
                   {working ? "브리핑 생성 중…" : "오늘의 브리핑 생성"}
                 </button>
               </div>
@@ -505,9 +548,7 @@ export default function Workspace({ section }: { section: Section }) {
                       <div className="brief-body">
                         <h2>{item.result.memory_refs?.[0]?.title || item.result.facts?.[0] || "검증된 브리핑 지식"}</h2>
                         <p>{item.result.analysis || "분석 요약을 불러오지 못했습니다."}</p>
-                        {item.result.decision_reason && (
-                          <p className="brief-reason">{item.result.decision_reason}</p>
-                        )}
+                        {item.result.decision_reason && <p className="brief-reason">{item.result.decision_reason}</p>}
                       </div>
                       <div className="brief-footer">
                         <div className="brief-refs">
@@ -569,7 +610,13 @@ export default function Workspace({ section }: { section: Section }) {
                           onClick={() => openMemory(item.id)}
                         >
                           <div className="spotlight-row-left">
-                            <svg className="spotlight-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                            <svg
+                              className="spotlight-row-icon"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                            >
                               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
                               <polyline points="14 2 14 8 20 8" />
                             </svg>
@@ -699,6 +746,53 @@ export default function Workspace({ section }: { section: Section }) {
               </div>
             </>
           )}
+
+          {section === "settings" && (
+            <section className="updated-settings">
+              <h1>Settings</h1>
+              <div className="review-card">
+                <h2>관심 분야 선택 (Domains)</h2>
+                <p>Daily Briefing과 Orchestrator가 우선 탐색할 개인 관심 분야를 선택하세요.</p>
+                <div className="domain-checkbox-grid">
+                  {DOMAIN_OPTIONS.map(opt => {
+                    const active = domains.includes(opt.key);
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        className={`domain-chip ${active ? "selected" : ""}`}
+                        onClick={() => toggleDomain(opt.key)}
+                      >
+                        <div className="domain-chip-head">
+                          <strong>{opt.label}</strong>
+                          <span>{active ? "Active" : "Off"}</span>
+                        </div>
+                        <small>{opt.desc}</small>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="review-card">
+                <h2>개인 목표 및 세부 관심 키워드</h2>
+                <p>선택한 분야(Tech, Finance, Career)에서 에이전트가 판단 기준으로 삼을 목표를 입력하세요.</p>
+                <input
+                  aria-label="개인 목표 및 관심 키워드"
+                  placeholder="예: Vercel AI SDK 호환성, 토스증권 주요 종목 공시, AI 프로덕트 채용 동향"
+                  value={draftGoal}
+                  onChange={e => setDraftGoal(e.target.value)}
+                />
+                <small>현재 저장된 목표: {goal || "미설정"}</small>
+              </div>
+
+              <div className="review-actions">
+                <button type="button" className="btn-ask-quick" onClick={saveSettings}>
+                  분야 및 목표 저장
+                </button>
+              </div>
+            </section>
+          )}
         </main>
       </div>
 
@@ -721,42 +815,34 @@ export default function Workspace({ section }: { section: Section }) {
             </button>
           </div>
 
-          <div className="agent-pipeline-box">
-            <div className="pipeline-tier">
-              <div className={`agent-node ${getAgentStatus("orchestrator")}`}>
-                <span className="node-dot" />
-                <span>Orchestrator</span>
-              </div>
+          {run && (
+            <div className="run-meta-bar">
+              <span>Run #{run.run_id.slice(0, 8)}</span>
+              <span className={`run-state-tag ${run.state}`}>{run.state}</span>
+              <span>{run.result?.decision || "-"}</span>
             </div>
-            <div className="pipeline-connector">↓</div>
-            <div className="pipeline-tier multi">
-              <div className={`agent-node ${getAgentStatus("tech")}`}>
-                <span className="node-dot" />
-                <span>Tech</span>
-              </div>
-              <div className={`agent-node ${getAgentStatus("finance")}`}>
-                <span className="node-dot" />
-                <span>Finance</span>
-              </div>
-              <div className={`agent-node ${getAgentStatus("career")}`}>
-                <span className="node-dot" />
-                <span>Career</span>
-              </div>
-            </div>
-            <div className="pipeline-connector">↓</div>
-            <div className="pipeline-tier">
-              <div className={`agent-node ${getAgentStatus("analyst")}`}>
-                <span className="node-dot" />
-                <span>Analyst</span>
-              </div>
-            </div>
-            <div className="pipeline-connector">↓</div>
-            <div className="pipeline-tier">
-              <div className={`agent-node ${getAgentStatus("curator")}`}>
-                <span className="node-dot" />
-                <span>Curator</span>
-              </div>
-            </div>
+          )}
+
+          <div className="agent-pipeline-box detailed">
+            {agentDefs.map((ag, idx) => {
+              const info = getAgentInfo(ag.key);
+              return (
+                <div key={ag.key} className="agent-card-wrapper">
+                  <div className={`agent-node-card ${info.status}`}>
+                    <div className="agent-node-top">
+                      <div className="agent-node-title">
+                        <span className="node-dot" />
+                        <strong>{ag.name}</strong>
+                      </div>
+                      <span className={`agent-status-pill ${info.status}`}>{info.status}</span>
+                    </div>
+                    <small className="agent-role-sub">{ag.role}</small>
+                    <p className="agent-latest-reason">{info.latestReason}</p>
+                  </div>
+                  {idx < agentDefs.length - 1 && <div className="pipeline-connector">↓</div>}
+                </div>
+              );
+            })}
           </div>
 
           <div className="agent-stream-title">
@@ -778,7 +864,7 @@ export default function Workspace({ section }: { section: Section }) {
               ))
             ) : (
               <p className="activity-empty">
-                아직 실행된 에이전트 기록이 없습니다. 브리핑을 생성하거나 Quick Brain에서 질의를 실행하면 에이전트 간 협업이 실시간으로 표시됩니다.
+                실행된 에이전트 기록이 없습니다. 브리핑을 생성하거나 Quick Brain에서 질의를 실행하면 각 에이전트 상태와 단계별 로그가 표시됩니다.
               </p>
             )}
             <div ref={activityEndRef} />
@@ -806,7 +892,7 @@ export default function Workspace({ section }: { section: Section }) {
                 onKeyDown={event => {
                   if (event.key === "Enter") {
                     if (quick === "answer") setQuick("commands");
-                    else research("recall");
+                    else research();
                   }
                 }}
                 placeholder="Search or Ask"
@@ -823,69 +909,20 @@ export default function Workspace({ section }: { section: Section }) {
 
             {quick === "commands" ? (
               <div className="spotlight-card">
-                <div className="spotlight-section-label">Actions</div>
-                <button
-                  type="button"
-                  className="spotlight-row"
-                  onClick={() => research("recall")}
-                  disabled={working || !question.trim()}
-                >
-                  <div className="spotlight-row-left">
-                    <svg className="spotlight-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                      <polyline points="14 2 14 8 20 8" />
-                    </svg>
-                    <span>Search Second Brain Knowledge</span>
-                  </div>
-                  <kbd className="spotlight-kbd">⌘1</kbd>
-                </button>
-                <button
-                  type="button"
-                  className="spotlight-row"
-                  onClick={() => research("compare")}
-                  disabled={working || !question.trim()}
-                >
-                  <div className="spotlight-row-left">
-                    <svg className="spotlight-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                      <path d="M12 2L2 7l10 5 10-5-10-5z" />
-                      <path d="M2 17l10 5 10-5" />
-                      <path d="M2 12l10 5 10-5" />
-                    </svg>
-                    <span>Ask Intelligence Analyst</span>
-                  </div>
-                  <kbd className="spotlight-kbd">⌘2</kbd>
-                </button>
-                <button
-                  type="button"
-                  className="spotlight-row"
-                  onClick={() => research("research")}
-                  disabled={working || !question.trim()}
-                >
-                  <div className="spotlight-row-left">
-                    <svg className="spotlight-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                      <circle cx="12" cy="12" r="10" />
-                      <path d="M12 16v-4" />
-                      <path d="M12 8h.01" />
-                    </svg>
-                    <span>{working ? "Orchestrating Agents…" : "Run Autonomous Research"}</span>
-                  </div>
-                  <kbd className="spotlight-kbd">⌘3</kbd>
-                </button>
-
-                <div className="spotlight-divider" />
                 <div className="spotlight-section-label">
                   Second Brain Matches ({quickMatchingMemories.length})
                 </div>
                 <div className="spotlight-matches">
-                  {quickMatchingMemories.slice(0, 4).map(item => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className="spotlight-row"
-                      onClick={() => openMemory(item.id)}
-                    >
+                  {quickMatchingMemories.slice(0, 5).map(item => (
+                    <button key={item.id} type="button" className="spotlight-row" onClick={() => openMemory(item.id)}>
                       <div className="spotlight-row-left">
-                        <svg className="spotlight-row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                        <svg
+                          className="spotlight-row-icon"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                        >
                           <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
                           <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
                         </svg>
@@ -898,9 +935,39 @@ export default function Workspace({ section }: { section: Section }) {
                     </button>
                   ))}
                   {quickMatchingMemories.length === 0 && (
-                    <p className="spotlight-empty">일치하는 저장 기억이 없습니다. Enter를 눌러 검색하거나 ⌘3으로 조사를 실행하세요.</p>
+                    <p className="spotlight-empty">
+                      일치하는 저장 기억이 없습니다. Enter를 눌러 에이전트에게 질문하거나 조사를 시작하세요.
+                    </p>
                   )}
                 </div>
+                {question.trim() && (
+                  <>
+                    <div className="spotlight-divider" />
+                    <button
+                      type="button"
+                      className="spotlight-row"
+                      onClick={() => research()}
+                      disabled={working}
+                    >
+                      <div className="spotlight-row-left">
+                        <svg
+                          className="spotlight-row-icon"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                        >
+                          <circle cx="11" cy="11" r="7" />
+                          <path d="M21 21l-4.35-4.35" />
+                        </svg>
+                        <span>
+                          {working ? "에이전트 실행 중…" : `"${question.trim()}" 에이전트에게 질의 및 조사`}
+                        </span>
+                      </div>
+                      <kbd className="spotlight-kbd">Enter</kbd>
+                    </button>
+                  </>
+                )}
               </div>
             ) : (
               <div className="spotlight-card spotlight-answer-card">
@@ -926,7 +993,8 @@ export default function Workspace({ section }: { section: Section }) {
                     <div>
                       <span className="meta-label">Relevant Saved Knowledge</span>
                       <p>
-                        {(run?.memory_refs || []).map(item => item.title).join(" · ") || "일치하는 저장 기억이 없습니다."}
+                        {(run?.memory_refs || []).map(item => item.title).join(" · ") ||
+                          "일치하는 저장 기억이 없습니다."}
                       </p>
                     </div>
                     <div>
@@ -961,7 +1029,6 @@ export default function Workspace({ section }: { section: Section }) {
           </div>
         </div>
       )}
-
     </div>
   );
 }

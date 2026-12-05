@@ -22,6 +22,7 @@ class Profile(Base):
     __tablename__ = "profiles"
     owner_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     goal: Mapped[str] = mapped_column(Text, default="")
+    domains: Mapped[str] = mapped_column(Text, default='["tech"]')
     allow_save: Mapped[bool] = mapped_column(Boolean, default=True)
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Seoul")
 
