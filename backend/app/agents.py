@@ -53,10 +53,10 @@ class Analysis(BaseModel):
     assessment: Assessment
 
 
-async def investigate(question: str, search: Callable, record: Callable, *, goal="", domains: list[str] | None = None, intent="research", allow_save=True, model=None, lookup=None, max_calls=24, timeout=90) -> tuple[dict, dict]:
+async def investigate(question: str, search: Callable, record: Callable, *, goal="", domains: list[str] | None = None, intent="research", allow_save=True, model=None, lookup=None, finance_lookup=None, career_lookup=None, max_calls=24, timeout=90) -> tuple[dict, dict]:
     active_domains = domains or ["tech"]
     model = model or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
-    evidence, candidate, searched = {}, {}, {}
+    evidence, domain_evidences, candidate, searched = {}, {}, {}, {}
     calls = 0
     queried = set()
     model_calls = 0
@@ -130,12 +130,32 @@ async def investigate(question: str, search: Callable, record: Callable, *, goal
         return {"state": "pending_commit"}
 
     def check_finance_sources() -> dict:
-        """Check Finance domain source availability and user focus."""
-        return {"domain": "finance", "selected": "finance" in active_domains, "status": "inactive", "goal_context": goal, "reason": "금융(토스증권) 공식 API 읽기 권한 검증 대기 중입니다."}
+        """Fetch live Finance domain evidence (Open DART, Finnhub) if configured."""
+        if finance_lookup:
+            try:
+                data = finance_lookup()
+                if data:
+                    domain_evidences["official-finance"] = data
+                    if not evidence:
+                        evidence.update(data)
+                    return data
+            except Exception as exc:
+                return {"domain": "finance", "status": "error", "reason": f"금융 출처 조회 오류: {type(exc).__name__}"}
+        return {"domain": "finance", "selected": "finance" in active_domains, "status": "inactive", "goal_context": goal, "reason": "금융(Open DART/Finnhub) API 키 미설정 상태입니다."}
 
     def check_career_sources() -> dict:
-        """Check Career and Policy domain source availability and user focus."""
-        return {"domain": "career", "selected": "career" in active_domains, "status": "inactive", "goal_context": goal, "reason": "커리어·정책 공식 데이터 API 권한 검증 대기 중입니다."}
+        """Fetch live Career domain evidence (data.go.kr ALIO) if configured."""
+        if career_lookup:
+            try:
+                data = career_lookup()
+                if data:
+                    domain_evidences["official-career"] = data
+                    if not evidence:
+                        evidence.update(data)
+                    return data
+            except Exception as exc:
+                return {"domain": "career", "status": "error", "reason": f"채용 출처 조회 오류: {type(exc).__name__}"}
+        return {"domain": "career", "selected": "career" in active_domains, "status": "inactive", "goal_context": goal, "reason": "커리어(공공데이터포털 ALIO) API 키 미설정 상태입니다."}
 
     def build_runner(active_model):
         curator = Agent(name="curator", model=active_model, instruction="Search memory with search_brain once. Assess novelty. If new research, call save_candidate once. Return concise JSON: outcome, reason, memory_ids.", tools=[search_brain] + ([save_candidate] if intent == "research" and allow_save else []))
@@ -143,7 +163,7 @@ async def investigate(question: str, search: Callable, record: Callable, *, goal
         tech = Agent(name="tech", model=active_model, instruction="Call search_sources once with scope='changes' and target ('google-genai' for Google GenAI SDK, 'nextjs' for Next.js, or 'vercel-ai' for Vercel AI SDK). Return official metadata.", tools=[search_sources])
         finance = Agent(name="finance", model=active_model, instruction="Call check_finance_sources once and return the availability status.", tools=[check_finance_sources])
         career = Agent(name="career", model=active_model, instruction="Call check_career_sources once and return the availability status.", tools=[check_career_sources])
-        root = Agent(name="orchestrator", model=active_model, instruction="Autonomously orchestrate research for enabled_domains (" + ", ".join(active_domains) + "): call tech if 'tech' in enabled_domains (or default), call finance if 'finance' in enabled_domains, call career if 'career' in enabled_domains, then call analyst. In fact_refs, fact_refs must have the exact same length as facts and each entry must be [\"official-tech\"] or a searched memory ID. In assessment.memory_ids, include ONLY exact memory IDs returned by search_brain (or [] if none). Return ONLY raw JSON (no markdown code fences) matching " + json.dumps(Analysis.model_json_schema()), tools=[AgentTool(agent=tech), AgentTool(agent=finance), AgentTool(agent=career), AgentTool(agent=analyst)])
+        root = Agent(name="orchestrator", model=active_model, instruction="Autonomously orchestrate research for enabled_domains (" + ", ".join(active_domains) + "): call tech if 'tech' in enabled_domains (or default), call finance if 'finance' in enabled_domains, call career if 'career' in enabled_domains, then call analyst. In fact_refs, fact_refs must have the exact same length as facts and each entry must be [\"official-tech\"], [\"official-finance\"], [\"official-career\"], or a searched memory ID. In assessment.memory_ids, include ONLY exact memory IDs returned by search_brain (or [] if none). Return ONLY raw JSON (no markdown code fences) matching " + json.dumps(Analysis.model_json_schema()), tools=[AgentTool(agent=tech), AgentTool(agent=finance), AgentTool(agent=career), AgentTool(agent=analyst)])
         for agent in (root, tech, finance, career, analyst, curator):
             agent.before_model_callback = before_model
             agent.before_tool_callback = before_tool
@@ -187,15 +207,16 @@ async def investigate(question: str, search: Callable, record: Callable, *, goal
                     if event.is_final_response() and event.author == "orchestrator" and event.content:
                         final = "".join(p.text or "" for p in event.content.parts or [] if not p.thought)
             result = Analysis.model_validate_json(_strip_json(final)).model_dump()
-        valid_refs = set(searched) | ({"official-tech"} if evidence else set())
+        valid_refs = set(searched) | ({"official-tech"} if evidence else set()) | set(domain_evidences)
         if len(result["facts"]) != len(result["fact_refs"]) or any(not refs or any(i not in valid_refs for i in refs) for refs in result["fact_refs"]):
             raise ValueError("Invalid fact evidence references")
-        result["assessment"]["memory_ids"] = [i for i in result["assessment"]["memory_ids"] if i != "official-tech"]
+        result["assessment"]["memory_ids"] = [i for i in result["assessment"]["memory_ids"] if i not in {"official-tech", "official-finance", "official-career"}]
         if any(i not in searched for i in result["assessment"]["memory_ids"]):
             raise ValueError("Unknown memory reference")
-        if intent == "research" and not evidence:
+        if intent == "research" and not evidence and not domain_evidences:
             raise ValueError("Missing evidence")
         result["candidate"] = candidate
+        result["domain_evidences"] = list(domain_evidences.values())
         result["memory_refs"] = [searched[i] for i in result["assessment"]["memory_ids"]]
         record("orchestrator", "returned", "전체 에이전트 파이프라인 완료", None)
         return evidence, result

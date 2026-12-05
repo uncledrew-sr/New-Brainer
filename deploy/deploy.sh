@@ -80,6 +80,15 @@ if gcloud secrets describe scheduler-token --project="${PROJECT_ID}" >/dev/null 
   SECRET_MOUNTS+=("SCHEDULER_TOKEN=scheduler-token:latest")
 fi
 
+for extra_secret in "data-go-kr-api-key:DATA_GO_KR_API_KEY" "dart-api-key:DART_API_KEY" "finnhub-api-key:FINNHUB_API_KEY"; do
+  S_NAME="${extra_secret%%:*}"
+  E_NAME="${extra_secret##*:}"
+  if gcloud secrets describe "${S_NAME}" --project="${PROJECT_ID}" >/dev/null 2>&1; then
+    echo "Mounting Secret Manager '${S_NAME}'..."
+    SECRET_MOUNTS+=("${E_NAME}=${S_NAME}:latest")
+  fi
+done
+
 if [ ${#SECRET_MOUNTS[@]} -gt 0 ]; then
   SECRET_CSV=$(IFS=,; echo "${SECRET_MOUNTS[*]}")
   BACKEND_EXTRA_ARGS+=(--set-secrets="${SECRET_CSV}")

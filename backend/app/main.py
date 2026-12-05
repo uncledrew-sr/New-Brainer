@@ -190,6 +190,11 @@ def ensure_profile(session: Session, owner: str) -> Profile:
     sample = os.getenv("AGENT_MODE") == "sample"
     approved = os.getenv("TECH_SOURCE_APPROVED") == "true"
     session.execute(insert(Source).values(id=source_key(owner, sample), owner_id=owner, name="Sample Tech" if sample else "Vercel AI SDK official repository", domain="example.com" if sample else "github.com", base_url="https://example.com/releases" if sample else SOURCE_PAGE, rights_state="sample" if sample else ("verified" if approved else "unverified"), enabled=sample or approved).on_conflict_do_nothing(index_elements=["id"]))
+    suffix = owner if len(owner) <= 50 else hashlib.sha256(owner.encode()).hexdigest()[:32]
+    if not sample and (os.getenv("DART_API_KEY") or os.getenv("FINNHUB_API_KEY")):
+        session.execute(insert(Source).values(id=f"finance-live-{suffix}", owner_id=owner, name="Open DART · Finnhub (금융·공시)", domain="opendart.fss.or.kr · finnhub.io", base_url="https://opendart.fss.or.kr", rights_state="verified", enabled=True).on_conflict_do_nothing(index_elements=["id"]))
+    if not sample and os.getenv("DATA_GO_KR_API_KEY"):
+        session.execute(insert(Source).values(id=f"career-live-{suffix}", owner_id=owner, name="공공데이터포털 ALIO (공공채용)", domain="apis.data.go.kr", base_url="https://job.alio.go.kr", rights_state="verified", enabled=True).on_conflict_do_nothing(index_elements=["id"]))
     session.commit()
     return session.get(Profile, owner)
 
@@ -278,6 +283,7 @@ def execute_run(session: Session, run: Run, payload: RunRequest, profile: Profil
         analysis = {"facts": [evidence_data["summary"]], "analysis": "테스트용 샘플 분석", "uncertainties": ["샘플 실행"]}
     else:
         from .agents import investigate
+        from .domain_sources import read_career_evidence, read_finance_evidence
         from .tech_source import read_genai_sdk, read_nextjs_release, read_package, read_release
 
         def approved_lookup(scope="changes", target="vercel-ai"):
@@ -323,7 +329,7 @@ def execute_run(session: Session, run: Run, payload: RunRequest, profile: Profil
             parent = session.get(Run, payload.parent_run_id)
             context += "\nPrevious validated result: " + parent.result_json
             session.commit()
-        evidence_data, analysis = asyncio.run(investigate(context, lambda query: search_memories(run.owner_id, query, payload.memory_ids), lambda *event: record_activity(run.id, *event), goal=profile.goal, domains=_parse_domains(profile), intent=payload.intent.value, allow_save=profile.allow_save, lookup=approved_lookup, max_calls=22 if automatic else 24, timeout=80 if automatic else 90))
+        evidence_data, analysis = asyncio.run(investigate(context, lambda query: search_memories(run.owner_id, query, payload.memory_ids), lambda *event: record_activity(run.id, *event), goal=profile.goal, domains=_parse_domains(profile), intent=payload.intent.value, allow_save=profile.allow_save, lookup=approved_lookup, finance_lookup=read_finance_evidence, career_lookup=read_career_evidence, max_calls=22 if automatic else 24, timeout=80 if automatic else 90))
     if not evidence_data:
         session.refresh(run, with_for_update=True)
         if run.state != "running":
@@ -379,6 +385,24 @@ def persist_result(session, run, payload, profile, source, evidence_data, analys
         outcome = "saved"
         reason = "목표와 직접 관련된 승인 출처의 새 근거를 저장했습니다."
         memory_refs.append({"id": memory.id, "title": memory.title, "outcome": outcome, "reason": reason})
+    extra_evidence_refs: list[dict[str, Any]] = []
+    if payload.intent == Intent.research and profile.allow_save and (outcome == "saved" or analysis.get("candidate")):
+        for dev in analysis.get("domain_evidences", []):
+            if dev.get("url") == evidence.canonical_url and dev.get("version_key") == evidence.version_key:
+                continue
+            d_ev = session.scalar(select(Evidence).where(Evidence.source_id == source.id, Evidence.canonical_url == dev["url"], Evidence.version_key == dev["version_key"]))
+            if not d_ev:
+                d_ev = Evidence(owner_id=run.owner_id, id=str(uuid.uuid4()), source_id=source.id, canonical_url=dev["url"], version_key=dev["version_key"], title=dev["title"], published_at=dev.get("published_at"), fetched_at=now(), permitted_summary=dev["summary"])
+                session.add(d_ev)
+                session.flush()
+            extra_evidence_refs.append({"id": d_ev.id, "title": d_ev.title, "url": d_ev.canonical_url, "published_at": d_ev.published_at, "fetched_at": d_ev.fetched_at.isoformat()})
+            d_mem = session.scalar(select(Memory).where(Memory.owner_id == run.owner_id, Memory.topic_key == dev["topic_key"], Memory.version_key == dev["version_key"]))
+            if not d_mem:
+                d_mem = Memory(id=str(uuid.uuid4()), owner_id=run.owner_id, topic_key=dev["topic_key"], version_key=dev["version_key"], title=dev["title"], summary=dev["summary"], save_reason=f"{dev.get('domain', 'domain').title()} 분야 공식 데이터 자동 큐레이션", origin_run_id=run.id, saved_at=now())
+                session.add(d_mem)
+                session.flush()
+                session.add(MemoryEvidence(owner_id=run.owner_id, memory_id=d_mem.id, evidence_id=d_ev.id))
+                memory_refs.append({"id": d_mem.id, "title": d_mem.title, "outcome": "saved", "reason": d_mem.save_reason})
     session.add(Decision(owner_id=run.owner_id, run_id=run.id, evidence_id=evidence.id, outcome=outcome, reason=reason, memory_id=memory.id if memory and outcome == "saved" else None))
     if memory and outcome == "excluded":
         memory_refs.append({"id": memory.id, "title": memory.title})
@@ -387,13 +411,14 @@ def persist_result(session, run, payload, profile, source, evidence_data, analys
     if not analysis.get("partial_errors"):
         source.last_error = None
     if "fact_refs" in analysis:
-        analysis = {**analysis, "fact_refs": [[evidence.id if ref == "official-tech" else ref for ref in refs] for refs in analysis["fact_refs"]]}
+        analysis = {**analysis, "fact_refs": [[evidence.id if ref in {"official-tech", "official-finance", "official-career"} else ref for ref in refs] for refs in analysis["fact_refs"]]}
     result = {**analysis, "schema_version": 1, "observation": observation, "intent": payload.intent.value, "decision": outcome, "decision_reason": reason, "sample": sample}
     run.state = "partial" if analysis.get("partial_errors") else "succeeded"
     run.ended_at = now()
     run.result_json = json.dumps(result, ensure_ascii=False)
     session.flush()
-    return RunResponse(run_id=run.id, state=run.state, result=result, evidence_refs=[{"id": evidence.id, "title": evidence.title, "url": evidence.canonical_url, "published_at": evidence.published_at, "fetched_at": evidence.fetched_at.isoformat()}], memory_refs=memory_refs)
+    all_ev_refs = [{"id": evidence.id, "title": evidence.title, "url": evidence.canonical_url, "published_at": evidence.published_at, "fetched_at": evidence.fetched_at.isoformat()}] + extra_evidence_refs
+    return RunResponse(run_id=run.id, state=run.state, result=result, evidence_refs=all_ev_refs, memory_refs=memory_refs)
 
 
 @app.post("/v1/auth/login", response_model=AuthResponse)
