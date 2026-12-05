@@ -179,6 +179,39 @@ function timeOnly(value?: string) {
   }).format(new Date(value));
 }
 
+let cachedUser: UserProfile | null = null;
+
+function readStoredUser(): UserProfile | null {
+  if (cachedUser) return cachedUser;
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem("new-brainer-auth-user");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as UserProfile;
+    if (parsed && typeof parsed.user_id === "string") {
+      cachedUser = parsed;
+      return parsed;
+    }
+  } catch {
+    /* ignore corrupt cache */
+  }
+  return null;
+}
+
+function writeStoredUser(next: UserProfile | null) {
+  cachedUser = next;
+  if (typeof window === "undefined") return;
+  try {
+    if (next?.is_authenticated) {
+      sessionStorage.setItem("new-brainer-auth-user", JSON.stringify(next));
+    } else {
+      sessionStorage.removeItem("new-brainer-auth-user");
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
 export default function Workspace({ section }: { section: Section }) {
   const router = useRouter();
   const params = useSearchParams();
@@ -205,7 +238,8 @@ export default function Workspace({ section }: { section: Section }) {
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [memoryDetail, setMemoryDetail] = useState<Memory | null>(null);
   const [briefings, setBriefings] = useState<{ run_id: string; state: string; result: Run["result"] }[]>([]);
-  const [user, setUser] = useState<UserProfile | null>(null);
+  const [user, setUser] = useState<UserProfile | null>(() => cachedUser);
+  const [authResolved, setAuthResolved] = useState<boolean>(() => cachedUser !== null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [googleClientId, setGoogleClientId] = useState("");
   const [gsiReady, setGsiReady] = useState(false);
@@ -246,7 +280,17 @@ export default function Workspace({ section }: { section: Section }) {
   );
 
   const loadUserData = useCallback(() => {
-    api<UserProfile>("/v1/auth/me").then(me => setUser(me)).catch(() => setUser(null));
+    api<UserProfile>("/v1/auth/me")
+      .then(me => {
+        writeStoredUser(me);
+        setUser(me);
+        setAuthResolved(true);
+      })
+      .catch(() => {
+        writeStoredUser(null);
+        setUser(null);
+        setAuthResolved(true);
+      });
     Promise.allSettled([
       api<{ goal: string; domains?: DomainKey[] }>("/v1/settings"),
       api<{ items: Memory[] }>("/v1/memories"),
@@ -272,6 +316,11 @@ export default function Workspace({ section }: { section: Section }) {
   }, []);
 
   useEffect(() => {
+    const stored = readStoredUser();
+    if (stored) {
+      setUser(stored);
+      setAuthResolved(true);
+    }
     try {
       pendingRequest.current = JSON.parse(sessionStorage.getItem("new-brainer-pending") || "null");
     } catch {
@@ -389,7 +438,10 @@ export default function Workspace({ section }: { section: Section }) {
           body: JSON.stringify({ id_token: credential }),
         });
         localStorage.setItem("new-brainer-token", res.token);
-        setUser({ user_id: res.user_id, timezone: "Asia/Seoul", is_authenticated: true });
+        const loggedInUser: UserProfile = { user_id: res.user_id, timezone: "Asia/Seoul", is_authenticated: true };
+        writeStoredUser(loggedInUser);
+        setUser(loggedInUser);
+        setAuthResolved(true);
         setShowAuthModal(false);
         setRun(null);
         setActivity([]);
@@ -471,7 +523,9 @@ export default function Workspace({ section }: { section: Section }) {
       /* ignore */
     }
     localStorage.removeItem("new-brainer-token");
+    writeStoredUser(null);
     setUser(null);
+    setAuthResolved(true);
     setRun(null);
     setActivity([]);
     setMemoryDetail(null);
@@ -780,11 +834,11 @@ export default function Workspace({ section }: { section: Section }) {
                   로그아웃
                 </button>
               </div>
-            ) : (
+            ) : authResolved ? (
               <button type="button" className="auth-btn login-btn" onClick={() => setShowAuthModal(true)}>
                 로그인
               </button>
-            )}
+            ) : null}
             <button
               type="button"
               className="agent-toggle-btn"
