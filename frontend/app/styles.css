@@ -277,3 +277,408 @@ button, input, textarea { font: inherit; }
   padding: 12px;
   margin: 0;
 }
+
+
+/* ==========================================================================
+   Right Agent Activity Sidebar & Real-time Pipeline
+   ========================================================================== */
+.agent-sidebar {
+  width: 320px;
+  flex-shrink: 0;
+  height: 100vh;
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  padding: 20px 16px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.agent-sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.agent-sidebar-header > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.agent-sidebar-header h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.live-badge {
+  font-family: ui-monospace, monospace;
+  font-size: 10px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--secondary);
+}
+.live-badge.running {
+  background: rgba(52, 211, 153, 0.14);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #34d399;
+}
+.sidebar-close-btn {
+  background: transparent;
+  border: 0;
+  color: var(--secondary);
+  font-size: 18px;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+.sidebar-close-btn:hover {
+  color: var(--primary);
+}
+.agent-pipeline-box {
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+.pipeline-tier {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+}
+.pipeline-tier.multi {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.pipeline-connector {
+  color: var(--secondary);
+  font-size: 11px;
+  line-height: 1;
+}
+.agent-node {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  font-family: ui-monospace, monospace;
+  color: var(--secondary);
+  transition: all 0.2s ease;
+}
+.agent-node .node-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--secondary);
+  opacity: 0.4;
+}
+.agent-node.active {
+  border-color: #34d399;
+  background: rgba(52, 211, 153, 0.12);
+  color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.2);
+}
+.agent-node.active .node-dot {
+  background: #34d399;
+  opacity: 1;
+  animation: pulse-dot 1.2s infinite;
+}
+.agent-node.done {
+  border-color: rgba(184, 194, 255, 0.35);
+  color: var(--link);
+}
+.agent-node.done .node-dot {
+  background: var(--link);
+  opacity: 1;
+}
+.agent-node.inactive {
+  opacity: 0.42;
+  border-style: dashed;
+}
+@keyframes pulse-dot {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.45); opacity: 0.55; }
+}
+.agent-stream-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 8px;
+}
+.agent-stream-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 2px;
+}
+.stream-item {
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 10px;
+  font-size: 12px;
+}
+.stream-item.started {
+  border-left: 2px solid #34d399;
+}
+.stream-item.returned {
+  border-left: 2px solid var(--link);
+}
+.stream-item-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  flex-wrap: wrap;
+}
+.stream-time {
+  margin-left: auto;
+  color: var(--secondary);
+  font-size: 10px;
+  font-family: ui-monospace, monospace;
+}
+.stream-reason {
+  margin: 0;
+  color: var(--primary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* ==========================================================================
+   Apple Spotlight Glassmorphism (Quick Brain & Second Brain)
+   ========================================================================== */
+.spotlight-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(4, 4, 8, 0.72);
+  backdrop-filter: blur(12px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 12vh;
+  z-index: 30;
+}
+.spotlight-shell {
+  width: 620px;
+  max-width: calc(100vw - 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.spotlight-pill {
+  height: 54px;
+  border-radius: 999px;
+  background: rgba(28, 29, 34, 0.84);
+  backdrop-filter: blur(40px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 18px 42px rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+  gap: 12px;
+}
+.spotlight-pill input {
+  flex: 1;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 400;
+}
+.spotlight-pill input::placeholder {
+  color: #9496a0;
+}
+.spotlight-icon {
+  width: 18px;
+  height: 18px;
+  color: #9496a0;
+  flex-shrink: 0;
+}
+.spotlight-close-x {
+  background: transparent;
+  border: 0;
+  color: #9496a0;
+  font-size: 20px;
+  cursor: pointer;
+  padding: 0 4px;
+}
+.spotlight-close-x:hover {
+  color: #ffffff;
+}
+.spotlight-card {
+  border-radius: 20px;
+  background: rgba(24, 25, 29, 0.88);
+  backdrop-filter: blur(48px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 24px 64px -12px rgba(0, 0, 0, 0.72);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.spotlight-section-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--secondary);
+  padding: 6px 12px 4px;
+}
+.spotlight-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+  margin: 6px 8px;
+}
+.spotlight-row {
+  width: 100%;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  padding: 10px 12px;
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+.spotlight-row:hover:not(:disabled),
+.spotlight-row.selected {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+.spotlight-row.selected {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(52, 211, 153, 0.08);
+}
+.spotlight-row:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.spotlight-row-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.spotlight-row-icon {
+  width: 18px;
+  height: 18px;
+  color: var(--primary);
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+.spotlight-kbd {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: var(--secondary);
+  flex-shrink: 0;
+}
+.memory-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.memory-row-text strong {
+  font-size: 14px;
+  font-weight: 500;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.spotlight-empty {
+  color: var(--secondary);
+  font-size: 12px;
+  padding: 10px 12px;
+  margin: 0;
+}
+.spotlight-answer-card {
+  padding: 0;
+  overflow: hidden;
+}
+.run-status-line {
+  margin: 0 0 12px;
+  font-size: 12px;
+  font-family: ui-monospace, monospace;
+  color: #34d399;
+}
+.retry-inline-btn {
+  margin-left: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--primary);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+/* Second Brain Inline Spotlight & Briefing Feed */
+.brain-spotlight-container {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.inline-brain-search {
+  height: 46px;
+  max-width: 560px;
+}
+.brain-list-glass,
+.memory-detail-glass {
+  padding: 18px;
+}
+.memory-detail-glass {
+  padding: 24px;
+}
+.evidence-links {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.briefing-status-bar {
+  margin: 16px 0 20px;
+}
+.briefing-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.brief-reason {
+  margin-top: 10px !important;
+  color: var(--link) !important;
+  font-size: 12px !important;
+}
+.brief-refs {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+@media (max-width: 1150px) {
+  .agent-sidebar {
+    width: 270px;
+  }
+}

@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import secrets
+import threading
 import uuid
 import asyncio
 import re
@@ -453,8 +454,54 @@ def health(session: Session = Depends(db)) -> dict[str, str]:
     return {"status": "ok", "database": "connected"}
 
 
+def _run_in_background(run_id: str, payload_data: dict[str, Any], owner: str, source_ids: list[str]) -> None:
+    """Execute an agent run in a background thread so clients can poll real-time RunEvents."""
+    with SessionLocal() as bg_session:
+        run = bg_session.get(Run, run_id)
+        profile = bg_session.get(Profile, owner)
+        if not run or not profile:
+            return
+        sources = list(bg_session.scalars(select(Source).where(Source.id.in_(source_ids))).all()) if source_ids else []
+        payload = RunRequest.model_validate(payload_data)
+        snapshot = json.loads(run.result_json)
+        try:
+            result = execute_run(bg_session, run, payload, profile, sources)
+            run.result_json = json.dumps({**result.result, "evidence_refs": result.evidence_refs, "memory_refs": result.memory_refs}, ensure_ascii=False)
+            bg_session.commit()
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            bg_session.rollback()
+            run = bg_session.get(Run, run_id)
+            if not run:
+                return
+            stored = json.loads(run.result_json)
+            if stored.get("prepared"):
+                prepared = stored["prepared"]
+                evidence_snapshot = prepared["evidence"]
+                refs = [{"id": "official-tech", "title": evidence_snapshot["title"], "url": evidence_snapshot["url"], "published_at": evidence_snapshot.get("published_at"), "fetched_at": evidence_snapshot.get("fetched_at")}]
+                partial = {**prepared["analysis"], "evidence_refs": refs, "prepared": prepared, "intent": payload.intent.value if payload.intent else "research", "sample": prepared["sample"], "decision": "held", "code": "storage_failed", "retryable": True}
+                run.state, run.ended_at, run.result_json = "partial", now(), json.dumps(partial, ensure_ascii=False)
+                bg_session.commit()
+                return
+            if run.state != "running":
+                return
+            run.state = "failed"
+            run.ended_at = now()
+            failures = []
+            for src in sources:
+                bg_session.refresh(src)
+                if src.last_error:
+                    try:
+                        failures.append(json.loads(src.last_error))
+                    except ValueError:
+                        failures.append({"source_id": src.id, "code": "source_failed"})
+            run.result_json = json.dumps({"code": "agent_dependency_failed", "message": "모델 또는 출처 호출에 실패했습니다.", "failed_sources": failures, "retryable": True, "sample": snapshot.get("sample", False), "intent": snapshot.get("intent", "research")})
+            bg_session.commit()
+
+
 @app.post("/v1/runs", response_model=RunResponse, status_code=status.HTTP_201_CREATED)
-def create_run(payload: RunRequest, response: Response, idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"), owner: str = Depends(owner_id), session: Session = Depends(db)) -> RunResponse:
+def create_run(payload: RunRequest, response: Response, async_mode: bool = Query(default=False), idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"), owner: str = Depends(owner_id), session: Session = Depends(db)) -> RunResponse:
     if not idempotency_key or len(idempotency_key) > 200:
         raise HTTPException(422, detail={"code": "missing_idempotency_key", "message": "Idempotency-Key is required"})
     profile = ensure_profile(session, owner)
@@ -501,6 +548,9 @@ def create_run(payload: RunRequest, response: Response, idempotency_key: str | N
         run.result_json = json.dumps({"code": "no_enabled_sources", "sample": snapshot["sample"], "intent": snapshot["intent"]})
         session.commit()
         raise HTTPException(403, detail={"code": "no_enabled_sources", "message": "no verified source is enabled", "run_id": run.id})
+    if async_mode and payload.intent != Intent.recall:
+        threading.Thread(target=_run_in_background, args=(run.id, payload.model_dump(mode="json"), owner, [s.id for s in sources]), daemon=True).start()
+        return RunResponse(run_id=run.id, state="running", result={"intent": snapshot["intent"], "sample": snapshot["sample"]}, evidence_refs=[], memory_refs=[])
     try:
         result = execute_run(session, run, payload, profile, sources)
         run.result_json = json.dumps({**result.result, "evidence_refs": result.evidence_refs, "memory_refs": result.memory_refs}, ensure_ascii=False)
@@ -586,6 +636,7 @@ def briefings(date: date, owner: str = Depends(owner_id), session: Session = Dep
     items = [{"run_id": run.id, "state": run.state, "result": public_result(run.result_json)} for run in runs]
     live = [item for item in items if not item["result"].get("sample") and item["result"].get("intent", "research") in {"research", "auto"}]
     changes = [item for item in live if item["state"] == "succeeded" and item["result"].get("observation") in {"changed", "first_observation"}]
+    saved_items = [item for item in live if item["state"] == "succeeded" and item["result"].get("decision") == "saved"]
     failures = [item for item in live if item["state"] == "failed"]
     state = "not_run"
     if live:
@@ -595,13 +646,38 @@ def briefings(date: date, owner: str = Depends(owner_id), session: Session = Dep
             state = "partial"
         elif failures:
             state = "partial" if len(failures) < len(live) else "failed"
-        elif changes:
+        elif saved_items or changes:
             state = "changes"
         elif any(item["result"].get("decision") == "held" for item in live):
             state = "insufficient"
         else:
             state = "no_change"
-    return {"date": date.isoformat(), "executed": bool(live), "status": state, "changes": changes, "failed_sources": failures, "items": items, "next_cursor": None}
+    return {"date": date.isoformat(), "executed": bool(live), "status": state, "changes": changes, "saved_items": saved_items, "failed_sources": failures, "items": items, "next_cursor": None}
+
+
+@app.post("/v1/briefings/run", response_model=RunResponse, status_code=status.HTTP_201_CREATED)
+def trigger_daily_briefing(response: Response, owner: str = Depends(owner_id), session: Session = Depends(db)) -> RunResponse:
+    """Trigger autonomous Orchestrator -> Domain Agents -> Analyst -> Curator pipeline for today's Daily Briefing."""
+    profile = ensure_profile(session, owner)
+    expire_runs(session, owner)
+    today_kst = now().astimezone(ZoneInfo("Asia/Seoul")).date().isoformat()
+    payload = RunRequest(question=f"{today_kst} 기준 승인된 출처의 최신 변경사항을 자율적으로 조사·분석하여 저장 가치가 있는 지식을 브리핑으로 생성해 주세요.", intent=Intent.research)
+    key = f"briefing-{today_kst}-{uuid.uuid4()}"
+    hashed = input_hash(payload)
+    snapshot = {"sample": os.getenv("AGENT_MODE") == "sample", "intent": "research", "_request": {"payload": payload.model_dump(mode="json")}}
+    run = Run(id=str(uuid.uuid4()), owner_id=owner, request_key=key, input_hash=hashed, state="running", started_at=now(), result_json=json.dumps(snapshot, ensure_ascii=False))
+    session.add(run)
+    session.commit()
+    source_query = select(Source).where(Source.owner_id == owner, Source.enabled.is_(True), Source.rights_state.in_(["verified", "sample"] if os.getenv("AGENT_MODE") == "sample" else ["verified"]), Source.id == source_key(owner, os.getenv("AGENT_MODE") == "sample"))
+    sources = list(session.scalars(source_query).all())
+    if not sources:
+        run.state = "failed"
+        run.ended_at = now()
+        run.result_json = json.dumps({"code": "no_enabled_sources", "sample": snapshot["sample"], "intent": "research"})
+        session.commit()
+        raise HTTPException(403, detail={"code": "no_enabled_sources", "message": "활성화된 검증 출처가 없습니다. Sources에서 출처를 확인해 주세요.", "run_id": run.id})
+    threading.Thread(target=_run_in_background, args=(run.id, payload.model_dump(mode="json"), owner, [s.id for s in sources]), daemon=True).start()
+    return RunResponse(run_id=run.id, state="running", result={"intent": "research", "sample": snapshot["sample"]}, evidence_refs=[], memory_refs=[])
 
 
 @app.get("/v1/memories/{memory_id}")

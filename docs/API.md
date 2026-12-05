@@ -2,7 +2,9 @@
 
 ## 2026-12-04 후속 구현 계약
 
-POST /v1/runs는 question을 받고 goal을 호환 별칭으로 지원한다. 서로 다른 두 값을 함께 보내면 422다. 개인 목표는 서버 설정에서 읽는다. intent를 생략하면 Orchestrator가 research, recall, compare를 선택한다. 명시적 recall은 외부 출처와 모델을 호출하지 않는다. parent_run_id와 memory_ids는 같은 사용자의 자료만 허용한다. Idempotency-Key는 최대 200자이며 동일 키의 응답 유실 복구는 같은 요청 본문으로 재시도한다. 과거 goal 기반 실행 키도 호환 비교한다.
+POST /v1/runs는 question을 받고 goal을 호환 별칭으로 지원한다. 서로 다른 두 값을 함께 보내면 422다. 사용자 취향/목표 설정 UI 제거에 따라 Orchestrator는 서버의 활성 출처와 질의를 기준으로 자율 판단한다. intent를 생략하면 Orchestrator가 research, recall, compare를 선택한다. 명시적 recall은 외부 출처와 모델을 호출하지 않는다. parent_run_id와 memory_ids는 같은 사용자의 자료만 허용한다. Idempotency-Key는 최대 200자이며 동일 키의 응답 유실 복구는 같은 요청 본문으로 재시도한다.
+비동기 실행 시 POST /v1/runs는 즉시 `state: "running"`과 `run_id`를 반환하고 백그라운드에서 에이전트를 실행하며, 프런트엔드는 `GET /v1/runs/{id}` 폴링으로 실시간 `activities`를 수신한다. (테스트/동기 호출 호환을 위해 `sync=true` 쿼리를 지원한다.)
+`POST /v1/briefings/run`은 해당 한국 날짜의 자율 Daily Briefing 생성을 트리거한다. `GET /v1/briefings`는 Curator가 승인하여 저장한 지식 중심의 브리핑 항목을 반환한다.
 
 결과에는 facts, fact_refs, analysis, relevance, recommendation, trade_offs, uncertainties, memory_refs, evidence_refs, decision, decision_reason, sample을 제공한다. fact_refs는 facts와 순서대로 대응하며 실제 근거 또는 검색 기억 ID를 참조한다. POST와 상세 GET은 저장된 동일 참조를 반환한다. 활동에는 seq, call_id, parent_call_id, actor, tool, outcome, reason을 제공한다. 호출 연결은 실제 도구 콜백에서 생성한다.
 

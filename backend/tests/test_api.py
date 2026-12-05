@@ -169,3 +169,24 @@ def test_expired_run_and_kst_briefing_boundary():
     assert [item["run_id"] for item in first["items"]] == ["before-midnight"]
     assert "after-midnight" in [item["run_id"] for item in second["items"]]
 
+
+def test_async_briefing_run_and_saved_items_filter():
+    import time
+    user = {"X-Demo-User": "briefing-async-owner"}
+    res = client.post("/v1/briefings/run", headers=user)
+    assert res.status_code == 201
+    run_id = res.json()["run_id"]
+    assert res.json()["state"] == "running"
+    for _ in range(30):
+        detail = client.get(f"/v1/runs/{run_id}", headers=user).json()
+        if detail["state"] != "running":
+            break
+        time.sleep(0.05)
+    assert detail["state"] == "succeeded"
+    assert detail["result"]["decision"] == "saved"
+    today = __import__("datetime").datetime.now(__import__("zoneinfo").ZoneInfo("Asia/Seoul")).date().isoformat()
+    briefing = client.get(f"/v1/briefings?date={today}", headers=user).json()
+    assert "saved_items" in briefing
+    assert any(item["run_id"] == run_id and item["result"]["decision"] == "saved" for item in briefing["items"])
+
+
