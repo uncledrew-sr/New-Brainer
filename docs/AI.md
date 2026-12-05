@@ -10,13 +10,13 @@ Tech의 changes 조회 후 release 조회를 한 번 추가할 수 있다. 이�
 
 실제 도구 콜백을 기록하고 call_id와 parent_call_id로 중첩 호출을 연결한다. 오프라인 테스트는 가짜 BaseLlm과 실제 ADK Runner·AgentTool을 사용한다. 고정 샘플 API 경로와 구분한다. 실제 Gemini 품질과 위임의 종단 검증은 인증 준비 후 별도 확인한다.
 
-하나의 Google ADK 애플리케이션 안에 역할별 Agent를 두고 Gemini를 판단에 사용한다. 입력에는 사용자 목표, 허용 출처와 저장 권한, 최근 조사 이력, 실행 목적이 들어간다. 도구 이름은 구현 계약 제안이며 ADK 버전 및 AgentTool 호환성은 구현 시작 시 확인한다.
+하나의 Google ADK 애플리케이션 안에 역할별 Agent를 두고 Gemini를 판단에 사용한다. 입력에는 사용자의 조사/비교 질문, 허용 출처와 저장 권한, 최근 조사 이력, 실행 목적이 들어간다.
 
 | 역할 | 판단 및 호출 | 반환 |
 | --- | --- | --- |
-| Orchestrator | 조사·재검색·비교 목적을 해석하고 필요 역할과 우선순위를 선택한다. 종료 조건과 남은 호출 예산을 관리한다. | 계획과 최종 응답, 부분 실패 |
+| Orchestrator | 조사·비교 목적을 해석하고 필요 역할과 우선순위를 선택한다. 종료 조건과 남은 호출 예산을 관리한다. | 계획과 최종 응답, 부분 실패 |
 | Tech | 승인된 기술 출처를 search_sources로 조회한다. | 원문 식별자, URL, 발행·확인 시각, 확인된 변경 |
-| Intelligence Analyst | 목표 관련성과 근거를 평가한다. AgentTool로 Curator에 기억 조회 또는 저장 판단을 직접 위임한다. | 사실, 해석, 불확실성, 선택지와 조건 |
+| Intelligence Analyst | 객관적 근거와 변경 사실을 분석한다. 불확실성, 선택지와 트레이드오프를 도출하고 Curator에 기억 확인을 위임한다. | 사실, 해석, 불확실성, 선택지와 조건 |
 | Knowledge Curator | search_brain으로 기존 기억을 조회하고 권한·신규성·근거를 확인한다. save_candidate는 허용된 신규 항목에 사용한다. | recalled, saved, excluded, held 또는 needs_more_evidence |
 
 예를 들어 “SDK를 지금 올릴까?”에는 먼저 기존 프로젝트 제약을 조회한다. Analyst는 Tech가 확인한 릴리스 근거와 기억을 연결해 즉시 적용과 보류의 조건을 설명한다. 원문에 호환성 정보가 없으면 그 조건을 명시한다.

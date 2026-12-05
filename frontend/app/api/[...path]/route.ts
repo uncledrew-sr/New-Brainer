@@ -4,7 +4,7 @@ const backend = process.env.API_URL || "http://127.0.0.1:8000";
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
   const pathname = `/${path.join("/")}`;
-  if (!/^\/v1\/(runs(?:\/[\w-]+(?:\/retry-save)?)?|memories(?:\/[\w-]+)?|sources(?:\/[\w-]+)?|settings|briefings|auth\/(?:login|logout|me))$/.test(pathname)) {
+  if (!/^\/v1\/(runs(?:\/[\w-]+(?:\/retry-save)?)?|memories(?:\/[\w-]+)?|sources(?:\/[\w-]+)?|settings|briefings|scheduler(?:\/[\w-]+)?|auth\/(?:login|logout|me))$/.test(pathname)) {
     return Response.json({ message: "Unknown API path" }, { status: 404 });
   }
   const target = new URL(pathname + request.nextUrl.search, backend);
@@ -27,7 +27,10 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     });
 
     const resHeaders = new Headers();
-    resHeaders.set("Content-Type", "application/json");
+    const contentType = response.headers.get("content-type") || "application/json";
+    resHeaders.set("Content-Type", contentType);
+    const disposition = response.headers.get("content-disposition");
+    if (disposition) resHeaders.set("Content-Disposition", disposition);
     const setCookie = response.headers.get("set-cookie");
     if (setCookie) resHeaders.set("set-cookie", setCookie);
 
@@ -36,4 +39,4 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     return Response.json({ message: "API 서버에 연결할 수 없습니다." }, { status: 503 });
   }
 }
-export { proxy as GET, proxy as POST, proxy as PATCH };
+export { proxy as GET, proxy as POST, proxy as PATCH, proxy as DELETE };

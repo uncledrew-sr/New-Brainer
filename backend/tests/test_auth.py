@@ -84,3 +84,25 @@ def test_strict_mode_without_demo_auth(monkeypatch):
     auth_res = client.get("/v1/settings", headers={"Authorization": f"Bearer {token}"})
     assert auth_res.status_code == 200
     assert auth_res.json()["allow_save"] is True
+
+
+def test_signup_creates_new_user_and_cookie():
+    client = TestClient(app)
+    signup_res = client.post("/v1/auth/signup", json={"username": "newbie-user", "email": "newbie@example.com", "password": "securepassword"})
+    assert signup_res.status_code == 200, signup_res.text
+    data = signup_res.json()
+    assert data["user_id"] == "newbie-user"
+    assert "token" in data
+    assert "nb_session" in signup_res.cookies
+
+
+def test_google_auth_endpoint_and_cookie():
+    client = TestClient(app)
+    # Test with email payload
+    google_res = client.post("/v1/auth/google", json={"email": "developer@google.com", "name": "Google Dev"})
+    assert google_res.status_code == 200, google_res.text
+    data = google_res.json()
+    assert data["user_id"] == "developer@google.com"
+    assert "token" in data
+    assert "nb_session" in google_res.cookies
+

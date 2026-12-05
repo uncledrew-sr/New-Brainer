@@ -22,14 +22,16 @@ POST /v1/runs는 question을 받고 goal을 호환 별칭으로 지원한다. �
 
 | 메서드·경로 | 입력 | 성공 결과 |
 | --- | --- | --- |
-| POST /runs | Idempotency-Key 헤더, goal, intent(research/recall/compare), 선택 source_ids | 최초 실행 201, 동일 키·입력 재조회 200. run_id, state, result, evidence_refs, memory_refs |
+| POST /runs | Idempotency-Key 헤더, question (또는 legacy goal), intent(research/recall/compare), 선택 source_ids | 최초 실행 201, 동일 키·입력 재조회 200. run_id, state, result, evidence_refs, memory_refs |
 | GET /runs/{id} | 소유 실행 ID | 상태, 사실·분석·불확실성, seq 순서의 활동과 부분 오류 |
-| GET /briefings?date=YYYY-MM-DD | 한국 날짜 | 실행 여부, 확인된 변화, 관련성, 원문·기억 참조, 실패 출처 |
+| GET /briefings?date=YYYY-MM-DD | 한국 날짜 | 실행 여부, 확인된 변화, 원문·기억 참조, 실패 출처 |
 | GET /memories?q=… | 선택 검색어·cursor | 저장 지식 목록 |
+| POST /memories | title, summary, 선택 save_reason, 선택 source_url | 사용자가 직접 지식을 등록하고 저장 지식 항목으로 확정 (201 Created) |
 | GET /memories/{id} | 기억 ID | 요약, 저장 이유, 근거와 실행 링크 |
+| DELETE /memories/{id} | 기억 ID | 기억 삭제 |
 | GET /sources | 현재 사용자 | 분야, 권리 상태, 활성 여부, 최근 성공·오류 |
 | PATCH /sources/{id} | enabled | 검증된 출처의 사용 여부 |
-| GET /settings · PATCH /settings | 변경 시 goal, allow_save 중 변경할 필드 | 적용된 사용자 설정 |
+| GET /settings · PATCH /settings | 변경 시 allow_save | 적용된 사용자 설정 |
 
 POST /runs 예시 입력은 `{"goal":"관심 SDK의 변경을 확인해 줘","intent":"research"}`이다. 완료 상태는 succeeded, partial, failed 중 하나다. 처리 중인 중복 요청은 running 상태와 기존 run_id를 돌려준다. 같은 키로 다른 입력을 보내면 409다. 근거 항목에는 title, url, published_at, fetched_at이 들어간다. recalled·saved·excluded·held는 지식 판단 결과로 실행 상태와 구분한다.
 
