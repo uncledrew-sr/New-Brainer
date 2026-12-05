@@ -39,11 +39,12 @@ button, input, textarea { font: inherit; }
 @media (max-width: 1150px) { .main-content { padding-left: 24px; padding-right: 24px; }.mode-switch { right: 24px; }.brain-layout { grid-template-columns: minmax(280px, 388px) minmax(360px, 1fr); gap: 24px; } }
 
 /* Authentication and Session UI */
-.topbar-actions { display: flex; align-items: center; gap: 12px; }
-.user-badge-group { display: flex; align-items: center; gap: 8px; }
-.user-pill { display: flex; align-items: center; gap: 6px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 20px; padding: 6px 12px; font-size: 12px; color: var(--primary); font-weight: 500; }
+.topbar-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.user-badge-group { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.user-pill { display: inline-flex; align-items: center; gap: 6px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 20px; padding: 6px 12px; font-size: 12px; color: var(--primary); font-weight: 500; max-width: 210px; white-space: nowrap; }
+.user-id-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .user-icon { font-size: 13px; }
-.auth-btn { border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; font-size: 12px; cursor: pointer; transition: all .15s ease; display: inline-flex; align-items: center; gap: 6px; }
+.auth-btn { border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; font-size: 12px; cursor: pointer; transition: all .15s ease; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; flex-shrink: 0; }
 .login-btn { background: var(--surface-2); color: var(--link); border-color: rgba(184, 194, 255, 0.25); font-weight: 600; }
 .login-btn:hover { background: var(--border); border-color: var(--link); }
 .logout-btn { background: transparent; color: var(--secondary); font-size: 11px; }
@@ -295,6 +296,23 @@ button, input, textarea { font: inherit; }
   padding: 20px 16px;
   box-sizing: border-box;
   overflow: hidden;
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    padding 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease,
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.22s ease;
+}
+.agent-sidebar.closed {
+  width: 0;
+  padding-left: 0;
+  padding-right: 0;
+  border-left-color: transparent;
+  opacity: 0;
+  transform: translateX(24px);
+  pointer-events: none;
 }
 .agent-sidebar-header {
   display: flex;
@@ -692,21 +710,28 @@ button, input, textarea { font: inherit; }
    Centered Topbar, Unified Agent Toggle, Detailed Agent Sidebar & Domain Settings
    ========================================================================== */
 .topbar-centered {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 16px;
+}
+.topbar-left-slot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .topbar-spacer {
   min-width: 0;
 }
 .topbar-center-launch {
-  justify-self: center;
-  width: 420px;
+  width: 360px;
   max-width: 100%;
+  min-width: 0;
 }
 .topbar-right {
-  justify-self: end;
+  margin-left: auto;
 }
 .agent-toggle-btn {
   height: 36px;
@@ -1026,6 +1051,8 @@ button, input, textarea { font: inherit; }
 .topbar-left-slot {
   display: flex;
   align-items: center;
+  gap: 12px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 .mobile-menu-btn {
@@ -1077,6 +1104,13 @@ button, input, textarea { font: inherit; }
     width: min(360px, 100vw);
     z-index: 38;
     box-shadow: -16px 0 40px rgba(0, 0, 0, 0.55);
+  }
+  .agent-sidebar.closed {
+    width: min(360px, 100vw);
+    padding: 20px 16px;
+    transform: translateX(100%);
+    opacity: 0;
+    pointer-events: none;
   }
   .topbar {
     padding: 0 16px;
@@ -1131,12 +1165,15 @@ button, input, textarea { font: inherit; }
    Centered Quick Launch Contents & Full-Width Main Content When Sidebar Closed
    ========================================================================== */
 .quick-launch.topbar-center-launch {
-  justify-content: center;
+  justify-content: space-between;
   gap: 12px;
-  padding: 0 20px;
+  padding: 0 18px;
 }
 .quick-launch.topbar-center-launch span:nth-child(2) {
   flex: 0 1 auto;
+}
+.main-content {
+  transition: max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1), padding 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .app-shell:not(.with-agent-sidebar) .main-content {
   max-width: 1320px;

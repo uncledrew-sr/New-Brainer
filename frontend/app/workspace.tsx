@@ -764,24 +764,17 @@ export default function Workspace({ section }: { section: Section }) {
                 <line x1="3" y1="18" x2="21" y2="18" />
               </svg>
             </button>
-          </div>
-          <button className="quick-launch topbar-center-launch" onClick={openQuick}>
-            <span>Search or Ask</span>
-            <kbd>Cmd + K</kbd>
-          </button>
-          <div className="topbar-actions topbar-right">
-            <button
-              type="button"
-              className="agent-toggle-btn"
-              onClick={() => setAgentSidebarOpen(!agentSidebarOpen)}
-              title="실시간 에이전트 활동 사이드바"
-            >
-              Agent View
+            <button className="quick-launch topbar-center-launch" onClick={openQuick}>
+              <span>Search or Ask</span>
+              <kbd>Cmd + K</kbd>
             </button>
+          </div>
+          <div className="topbar-actions topbar-right">
             {user?.is_authenticated ? (
               <div className="user-badge-group">
                 <span className="user-pill" title={`인증 계정: ${user.user_id}`}>
-                  <span className="user-id-tag">ID:</span> {user.user_id}
+                  <span className="user-id-tag">ID:</span>
+                  <span className="user-id-text">{user.user_id}</span>
                 </span>
                 <button type="button" className="auth-btn logout-btn" onClick={handleLogout}>
                   로그아웃
@@ -792,6 +785,14 @@ export default function Workspace({ section }: { section: Section }) {
                 로그인
               </button>
             )}
+            <button
+              type="button"
+              className="agent-toggle-btn"
+              onClick={() => setAgentSidebarOpen(!agentSidebarOpen)}
+              title="실시간 에이전트 활동 사이드바"
+            >
+              Agent View
+            </button>
           </div>
         </header>
 
@@ -1105,8 +1106,11 @@ export default function Workspace({ section }: { section: Section }) {
         </main>
       </div>
 
-      {agentSidebarOpen && (
-        <aside className="agent-sidebar" aria-label="실시간 에이전트 상호작용">
+      <aside
+        className={`agent-sidebar ${agentSidebarOpen ? "open" : "closed"}`}
+        aria-label="실시간 에이전트 상호작용"
+        aria-hidden={!agentSidebarOpen}
+      >
           <div className="agent-sidebar-header">
             <div>
               <h2>Agent Activity</h2>
@@ -1190,8 +1194,7 @@ export default function Workspace({ section }: { section: Section }) {
               </p>
             )}
           </div>
-        </aside>
-      )}
+      </aside>
 
       {quick !== "closed" && (
         <div
