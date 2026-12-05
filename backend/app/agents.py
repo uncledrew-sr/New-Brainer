@@ -53,10 +53,10 @@ class Analysis(BaseModel):
     assessment: Assessment
 
 
-async def investigate(question: str, search: Callable, record: Callable, *, goal="", domains: list[str] | None = None, intent="research", allow_save=True, model=None, lookup=None, finance_lookup=None, career_lookup=None, max_calls=24, timeout=90) -> tuple[dict, dict]:
+async def investigate(question: str, search: Callable, record: Callable, *, goal="", domains: list[str] | None = None, intent="research", allow_save=True, model=None, lookup=None, finance_lookup=None, career_lookup=None, max_calls=30, timeout=110) -> tuple[dict, dict]:
     active_domains = domains or ["tech"]
     model = model or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
-    evidence, domain_evidences, candidate, searched = {}, {}, {}, {}
+    evidence, domain_evidences, extra_evidences, candidate, searched = {}, {}, [], {}, {}
     calls = 0
     queried = set()
     model_calls = 0
@@ -129,19 +129,21 @@ async def investigate(question: str, search: Callable, record: Callable, *, goal
         candidate.update(reason=reason)
         return {"state": "pending_commit"}
 
-    def check_finance_sources() -> dict:
-        """Fetch live Finance domain evidence (Open DART, Finnhub) if configured."""
+    def check_finance_sources() -> dict | list[dict]:
+        """Fetch live Finance domain evidence (Open DART, Finnhub) in parallel if configured."""
         if finance_lookup:
             try:
                 data = finance_lookup()
-                if data:
-                    domain_evidences["official-finance"] = data
+                items = data if isinstance(data, list) else ([data] if data else [])
+                if items:
+                    domain_evidences["official-finance"] = items[0]
+                    extra_evidences.extend(items)
                     if not evidence:
-                        evidence.update(data)
-                    return data
+                        evidence.update(items[0])
+                    return items[0] if len(items) == 1 else {"items": items, "count": len(items)}
             except Exception as exc:
                 return {"domain": "finance", "status": "error", "reason": f"금융 출처 조회 오류: {type(exc).__name__}"}
-        return {"domain": "finance", "selected": "finance" in active_domains, "status": "inactive", "goal_context": goal, "reason": "금융(Open DART/Finnhub) API 키 미설정 상태입니다."}
+        return {"domain": "finance", "selected": "finance" in active_domains, "status": "inactive", "goal_context": goal, "reason": "금융(Open DART/Finnhub) 출처가 비활성화되었거나 키가 없습니다."}
 
     def check_career_sources() -> dict:
         """Fetch live Career domain evidence (data.go.kr ALIO) if configured."""
@@ -150,12 +152,13 @@ async def investigate(question: str, search: Callable, record: Callable, *, goal
                 data = career_lookup()
                 if data:
                     domain_evidences["official-career"] = data
+                    extra_evidences.append(data)
                     if not evidence:
                         evidence.update(data)
                     return data
             except Exception as exc:
                 return {"domain": "career", "status": "error", "reason": f"채용 출처 조회 오류: {type(exc).__name__}"}
-        return {"domain": "career", "selected": "career" in active_domains, "status": "inactive", "goal_context": goal, "reason": "커리어(공공데이터포털 ALIO) API 키 미설정 상태입니다."}
+        return {"domain": "career", "selected": "career" in active_domains, "status": "inactive", "goal_context": goal, "reason": "커리어(공공데이터포털 ALIO) 출처가 비활성화되었거나 키가 없습니다."}
 
     def build_runner(active_model):
         curator = Agent(name="curator", model=active_model, instruction="Search memory with search_brain once. Assess novelty. If new research, call save_candidate once. Return concise JSON: outcome, reason, memory_ids.", tools=[search_brain] + ([save_candidate] if intent == "research" and allow_save else []))
@@ -216,7 +219,8 @@ async def investigate(question: str, search: Callable, record: Callable, *, goal
         if intent == "research" and not evidence and not domain_evidences:
             raise ValueError("Missing evidence")
         result["candidate"] = candidate
-        result["domain_evidences"] = list(domain_evidences.values())
+        merged = {e.get("topic_key", e.get("url")): e for e in (list(domain_evidences.values()) + extra_evidences)}
+        result["domain_evidences"] = list(merged.values())
         result["memory_refs"] = [searched[i] for i in result["assessment"]["memory_ids"]]
         record("orchestrator", "returned", "전체 에이전트 파이프라인 완료", None)
         return evidence, result

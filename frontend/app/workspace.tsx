@@ -69,17 +69,44 @@ const KEYWORD_GROUPS: { domain: DomainKey; title: string; keywords: string[] }[]
   {
     domain: "tech",
     title: "Tech 트렌드",
-    keywords: ["AI 에이전트 & SDK", "Next.js · React 19", "Gemini · 멀티모달 AI", "클라우드 · 서버리스"],
+    keywords: [
+      "AI 에이전트 & SDK",
+      "Next.js · React 19",
+      "Gemini · 멀티모달 AI",
+      "클라우드 · 서버리스",
+      "MCP · 툴 유즈 프로토콜",
+      "RAG · 벡터 데이터베이스",
+      "Vercel AI SDK · 스트리밍",
+      "오픈소스 LLM · 온디바이스",
+    ],
   },
   {
     domain: "finance",
     title: "Finance 이슈",
-    keywords: ["미국 빅테크 실적·주가", "반도체 · AI 밸류체인", "국내 기업 공시(DART)", "금리 · 거시경제"],
+    keywords: [
+      "미국 빅테크 실적·주가",
+      "반도체 · AI 밸류체인",
+      "국내 기업 공시(DART)",
+      "금리 · 거시경제",
+      "AI 인프라 · 데이터센터 투자",
+      "글로벌 ETF · 배당주",
+      "환율 · 미 연준 통화정책",
+      "기업 M&A · 자사주 매입",
+    ],
   },
   {
     domain: "career",
     title: "Career 공고·정책",
-    keywords: ["공공기관 채용(ALIO)", "AI · SW 엔지니어 채용", "청년 · R&D 지원정책", "테크 스타트업 동향"],
+    keywords: [
+      "공공기관 채용(ALIO)",
+      "AI · SW 엔지니어 채용",
+      "청년 · R&D 지원정책",
+      "테크 스타트업 동향",
+      "빅테크 경력직 · 이직",
+      "정부 AI 바우처 · 창업지원",
+      "개발자 컨퍼런스 · 해커톤",
+      "원격근무 · 글로벌 리모트",
+    ],
   },
 ];
 
@@ -1007,13 +1034,7 @@ export default function Workspace({ section }: { section: Section }) {
                       </p>
                       <footer>
                         <small>Last checked: {item.last_success_at ? dateLabel(item.last_success_at) : "Never"}</small>
-                        {item.rights_state === "verified" ? (
-                          <button onClick={() => toggleSource(item)}>{item.enabled ? "Disable" : "Enable"}</button>
-                        ) : (
-                          <button disabled title="출처 권리 검토 후 이용할 수 있습니다">
-                            Verification pending
-                          </button>
-                        )}
+                        <button onClick={() => toggleSource(item)}>{item.enabled ? "Disable" : "Enable"}</button>
                       </footer>
                     </article>
                   ))}

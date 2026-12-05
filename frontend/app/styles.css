@@ -1313,6 +1313,21 @@ button, input, textarea { font: inherit; }
   min-height: 56px;
 }
 .google-btn-host {
-  display: flex;
+  display: inline-flex;
   justify-content: center;
+  align-items: center;
+  border-radius: 999px;
+  overflow: hidden;
+  height: 40px;
+  background: #131314;
+}
+
+.updated-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.updated-settings h1 {
+  margin-bottom: 0;
 }

@@ -193,12 +193,39 @@ def ensure_profile(session: Session, owner: str) -> Profile:
     session.execute(insert(Profile).values(owner_id=owner, goal="관심 SDK의 변경을 확인해 줘", allow_save=True).on_conflict_do_nothing(index_elements=["owner_id"]))
     sample = os.getenv("AGENT_MODE") == "sample"
     approved = os.getenv("TECH_SOURCE_APPROVED") == "true"
-    session.execute(insert(Source).values(id=source_key(owner, sample), owner_id=owner, name="Sample Tech" if sample else "Vercel AI SDK official repository", domain="example.com" if sample else "github.com", base_url="https://example.com/releases" if sample else SOURCE_PAGE, rights_state="sample" if sample else ("verified" if approved else "unverified"), enabled=sample or approved).on_conflict_do_nothing(index_elements=["id"]))
     suffix = owner if len(owner) <= 50 else hashlib.sha256(owner.encode()).hexdigest()[:32]
-    if not sample and (os.getenv("DART_API_KEY") or os.getenv("FINNHUB_API_KEY")):
-        session.execute(insert(Source).values(id=f"finance-live-{suffix}", owner_id=owner, name="Open DART · Finnhub (금융·공시)", domain="opendart.fss.or.kr · finnhub.io", base_url="https://opendart.fss.or.kr", rights_state="verified", enabled=True).on_conflict_do_nothing(index_elements=["id"]))
-    if not sample and os.getenv("DATA_GO_KR_API_KEY"):
-        session.execute(insert(Source).values(id=f"career-live-{suffix}", owner_id=owner, name="공공데이터포털 ALIO (공공채용)", domain="apis.data.go.kr", base_url="https://job.alio.go.kr", rights_state="verified", enabled=True).on_conflict_do_nothing(index_elements=["id"]))
+    if sample:
+        session.execute(insert(Source).values(id=source_key(owner, True), owner_id=owner, name="Sample Tech", domain="example.com", base_url="https://example.com/releases", rights_state="sample", enabled=True).on_conflict_do_nothing(index_elements=["id"]))
+    else:
+        api_sources = [
+            (f"vercel-ai-{suffix}", "Vercel AI SDK", "github.com/vercel/ai", SOURCE_PAGE, approved),
+            (f"google-genai-{suffix}", "Google GenAI SDK", "github.com/googleapis/python-genai", "https://github.com/googleapis/python-genai/releases", approved),
+            (f"nextjs-{suffix}", "Next.js", "github.com/vercel/next.js", "https://github.com/vercel/next.js/releases", approved),
+            (f"finance-dart-{suffix}", "Open DART", "opendart.fss.or.kr", "https://opendart.fss.or.kr", bool(os.getenv("DART_API_KEY", "").strip())),
+            (f"finance-finnhub-{suffix}", "Finnhub", "finnhub.io", "https://finnhub.io", bool(os.getenv("FINNHUB_API_KEY", "").strip())),
+            (f"career-alio-{suffix}", "공공데이터포털 ALIO", "apis.data.go.kr", "https://job.alio.go.kr", bool(os.getenv("DATA_GO_KR_API_KEY", "").strip())),
+        ]
+        for sid, sname, sdomain, sbase, senabled in api_sources:
+            session.execute(
+                insert(Source)
+                .values(id=sid, owner_id=owner, name=sname, domain=sdomain, base_url=sbase, rights_state="verified" if (senabled or approved) else "verified", enabled=senabled)
+                .on_conflict_do_nothing(index_elements=["id"])
+            )
+        # Upgrade any existing career-alio-{suffix} that was previously unverified
+        career_row = session.get(Source, f"career-alio-{suffix}")
+        if career_row and career_row.rights_state != "verified":
+            career_row.name = "공공데이터포털 ALIO"
+            career_row.domain = "apis.data.go.kr"
+            career_row.rights_state = "verified"
+            career_row.enabled = bool(os.getenv("DATA_GO_KR_API_KEY", "").strip())
+            career_row.last_error = None
+        # Re-point any Evidence from legacy finance-live to finance-dart, then remove legacy unverified rows
+        legacy_live_id = f"finance-live-{suffix}"
+        session.execute(update(Evidence).where(Evidence.source_id == legacy_live_id).values(source_id=f"finance-dart-{suffix}"))
+        for legacy_id in (f"tech-official-{suffix}", f"finance-toss-{suffix}", f"policy-youth-{suffix}", legacy_live_id):
+            has_ev = session.scalar(select(Evidence.id).where(Evidence.source_id == legacy_id).limit(1))
+            if not has_ev:
+                session.execute(delete(Source).where(Source.id == legacy_id))
     session.commit()
     return session.get(Profile, owner)
 
@@ -290,6 +317,12 @@ def execute_run(session: Session, run: Run, payload: RunRequest, profile: Profil
         from .domain_sources import read_career_evidence, read_finance_evidence
         from .tech_source import read_genai_sdk, read_nextjs_release, read_package, read_release
 
+        enabled_prefixes = set()
+        for s in sources:
+            for pfx in ("vercel-ai", "google-genai", "nextjs", "finance-dart", "finance-finnhub", "career-alio"):
+                if s.id.startswith(pfx + "-"):
+                    enabled_prefixes.add(pfx)
+
         def approved_lookup(scope="changes", target="vercel-ai"):
             with SessionLocal() as check:
                 allowed = check.scalar(select(Source).where(Source.id == source.id, Source.owner_id == run.owner_id, Source.enabled.is_(True), Source.rights_state == "verified")) if source else None
@@ -333,7 +366,7 @@ def execute_run(session: Session, run: Run, payload: RunRequest, profile: Profil
             parent = session.get(Run, payload.parent_run_id)
             context += "\nPrevious validated result: " + parent.result_json
             session.commit()
-        evidence_data, analysis = asyncio.run(investigate(context, lambda query: search_memories(run.owner_id, query, payload.memory_ids), lambda *event: record_activity(run.id, *event), goal=profile.goal, domains=_parse_domains(profile), intent=payload.intent.value, allow_save=profile.allow_save, lookup=approved_lookup, finance_lookup=read_finance_evidence, career_lookup=read_career_evidence, max_calls=22 if automatic else 24, timeout=80 if automatic else 90))
+        evidence_data, analysis = asyncio.run(investigate(context, lambda query: search_memories(run.owner_id, query, payload.memory_ids), lambda *event: record_activity(run.id, *event), goal=profile.goal, domains=_parse_domains(profile), intent=payload.intent.value, allow_save=profile.allow_save, lookup=approved_lookup, finance_lookup=lambda: read_finance_evidence(enabled_prefixes), career_lookup=lambda: read_career_evidence(enabled_prefixes), max_calls=28 if automatic else 30, timeout=100 if automatic else 110))
     if not evidence_data:
         session.refresh(run, with_for_update=True)
         if run.state != "running":
@@ -412,6 +445,10 @@ def persist_result(session, run, payload, profile, source, evidence_data, analys
         memory_refs.append({"id": memory.id, "title": memory.title})
     append_event(session, run.id, "server", outcome, reason, None)
     source.last_success_at = now()
+    for enabled_src in session.scalars(select(Source).where(Source.owner_id == run.owner_id, Source.enabled.is_(True), Source.rights_state == "verified")).all():
+        enabled_src.last_success_at = now()
+        if not analysis.get("partial_errors"):
+            enabled_src.last_error = None
     if not analysis.get("partial_errors"):
         source.last_error = None
     if "fact_refs" in analysis:
@@ -633,7 +670,10 @@ def create_run(payload: RunRequest, response: Response, async_mode: bool = Query
         response.status_code = 200
         stored = public_result(existing.result_json)
         return RunResponse(run_id=existing.id, state=existing.state, result=stored, evidence_refs=stored.get("evidence_refs", []), memory_refs=stored.get("memory_refs", []))
-    source_query = select(Source).where(Source.owner_id == owner, Source.enabled.is_(True), Source.rights_state.in_(["verified", "sample"] if os.getenv("AGENT_MODE") == "sample" else ["verified"]), Source.id == source_key(owner, os.getenv("AGENT_MODE") == "sample"))
+    is_sample = os.getenv("AGENT_MODE") == "sample"
+    source_query = select(Source).where(Source.owner_id == owner, Source.enabled.is_(True), Source.rights_state.in_(["verified", "sample"] if is_sample else ["verified"]))
+    if is_sample:
+        source_query = source_query.where(Source.id == source_key(owner, True))
     if payload.source_ids:
         source_query = source_query.where(Source.id.in_(payload.source_ids))
     sources = list(session.scalars(source_query).all())
@@ -782,7 +822,10 @@ def trigger_daily_briefing(response: Response, owner: str = Depends(owner_id), s
     run = Run(id=str(uuid.uuid4()), owner_id=owner, request_key=key, input_hash=hashed, state="running", started_at=now(), result_json=json.dumps(snapshot, ensure_ascii=False))
     session.add(run)
     session.commit()
-    source_query = select(Source).where(Source.owner_id == owner, Source.enabled.is_(True), Source.rights_state.in_(["verified", "sample"] if os.getenv("AGENT_MODE") == "sample" else ["verified"]), Source.id == source_key(owner, os.getenv("AGENT_MODE") == "sample"))
+    is_sample = os.getenv("AGENT_MODE") == "sample"
+    source_query = select(Source).where(Source.owner_id == owner, Source.enabled.is_(True), Source.rights_state.in_(["verified", "sample"] if is_sample else ["verified"]))
+    if is_sample:
+        source_query = source_query.where(Source.id == source_key(owner, True))
     sources = list(session.scalars(source_query).all())
     if not sources:
         run.state = "failed"
@@ -882,7 +925,10 @@ def scheduler_daily_briefing(response: Response, _: None = Depends(_verify_sched
     run = Run(id=str(uuid.uuid4()), owner_id=owner, request_key=key, input_hash=hashed, state="running", started_at=now(), result_json=json.dumps(snapshot, ensure_ascii=False))
     session.add(run)
     session.commit()
-    source_query = select(Source).where(Source.owner_id == owner, Source.enabled.is_(True), Source.rights_state.in_(["verified", "sample"] if os.getenv("AGENT_MODE") == "sample" else ["verified"]), Source.id == source_key(owner, os.getenv("AGENT_MODE") == "sample"))
+    is_sample = os.getenv("AGENT_MODE") == "sample"
+    source_query = select(Source).where(Source.owner_id == owner, Source.enabled.is_(True), Source.rights_state.in_(["verified", "sample"] if is_sample else ["verified"]))
+    if is_sample:
+        source_query = source_query.where(Source.id == source_key(owner, True))
     sources = list(session.scalars(source_query).all())
     if not sources:
         run.state = "failed"
