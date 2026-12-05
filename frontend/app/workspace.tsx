@@ -946,7 +946,9 @@ export default function Workspace({ section }: { section: Section }) {
             {quick === "commands" ? (
               <div className="spotlight-card">
                 <div className="spotlight-section-label">
-                  Second Brain Matches ({quickMatchingMemories.length})
+                  {question.trim()
+                    ? `Second Brain Matches (${quickMatchingMemories.length})`
+                    : `최신 조회 (${quickMatchingMemories.length})`}
                 </div>
                 <div className="spotlight-matches">
                   {quickMatchingMemories.slice(0, 5).map(item => (

@@ -502,10 +502,14 @@ button, input, textarea { font: inherit; }
   flex: 1;
   background: transparent;
   border: 0;
-  outline: 0;
+  outline: none;
+  box-shadow: none;
   color: #ffffff;
   font-size: 16px;
   font-weight: 400;
+}
+.spotlight-pill:focus-within {
+  border-color: rgba(184, 194, 255, 0.45);
 }
 .spotlight-pill input::placeholder {
   color: #9496a0;
