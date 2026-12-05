@@ -36,4 +36,4 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     return Response.json({ message: "API 서버에 연결할 수 없습니다." }, { status: 503 });
   }
 }
-export { proxy as GET, proxy as POST, proxy as PATCH };
+export { proxy as GET, proxy as POST, proxy as PATCH, proxy as DELETE };

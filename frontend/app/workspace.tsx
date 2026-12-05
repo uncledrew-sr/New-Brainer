@@ -53,17 +53,50 @@ type Activity = {
   reason: string;
   occurred_at?: string;
 };
+type UserProfile = {
+  user_id: string;
+  timezone: string;
+  is_authenticated?: boolean;
+};
 
 const DOMAIN_OPTIONS: { key: DomainKey; label: string; desc: string }[] = [
   { key: "tech", label: "Tech", desc: "공식 SDK, GitHub 릴리스, 프레임워크 변경사항" },
-  { key: "finance", label: "Finance", desc: "금융 시장 동향, 증권 API 및 거시경제 지표" },
-  { key: "career", label: "Career", desc: "채용 공고, 커리어 전환 및 정책/지원사업" },
+  { key: "finance", label: "Finance", desc: "금융 시장 동향, 증권 시세 및 기업 공시" },
+  { key: "career", label: "Career", desc: "공공·테크 채용 공고, 커리어 전환 및 지원정책" },
 ];
 
+const KEYWORD_GROUPS: { domain: DomainKey; title: string; keywords: string[] }[] = [
+  {
+    domain: "tech",
+    title: "Tech 트렌드",
+    keywords: ["AI 에이전트 & SDK", "Next.js · React 19", "Gemini · 멀티모달 AI", "클라우드 · 서버리스"],
+  },
+  {
+    domain: "finance",
+    title: "Finance 이슈",
+    keywords: ["미국 빅테크 실적·주가", "반도체 · AI 밸류체인", "국내 기업 공시(DART)", "금리 · 거시경제"],
+  },
+  {
+    domain: "career",
+    title: "Career 공고·정책",
+    keywords: ["공공기관 채용(ALIO)", "AI · SW 엔지니어 채용", "청년 · R&D 지원정책", "테크 스타트업 동향"],
+  },
+];
+
+const ALL_PRESET_KEYWORDS = KEYWORD_GROUPS.flatMap(g => g.keywords);
+
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = typeof window !== "undefined" ? localStorage.getItem("new-brainer-token") : null;
   const headers = new Headers(init?.headers);
   if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  const response = await fetch(`/api${path}`, { ...init, headers });
+  if (token && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${token}`);
+  const response = await fetch(`/api${path}`, { ...init, headers, credentials: "include" });
+  if (response.status === 401 && token && typeof window !== "undefined") {
+    localStorage.removeItem("new-brainer-token");
+    headers.delete("Authorization");
+    const retry = await fetch(`/api${path}`, { ...init, headers, credentials: "include" });
+    if (retry.ok) return retry.json();
+  }
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     if (data.detail?.run_id && (path.startsWith("/v1/runs") || path.startsWith("/v1/briefings/run"))) {
@@ -125,7 +158,7 @@ export default function Workspace({ section }: { section: Section }) {
   const [memories, setMemories] = useState<Memory[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
   const [goal, setGoal] = useState("");
-  const [draftGoal, setDraftGoal] = useState("");
+  const [selectedKeywords, setSelectedKeywords] = useState<string[]>([]);
   const [domains, setDomains] = useState<DomainKey[]>(["tech"]);
   const [run, setRun] = useState<Run | null>(null);
   const [activity, setActivity] = useState<Activity[]>([]);
@@ -146,11 +179,16 @@ export default function Workspace({ section }: { section: Section }) {
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [memoryDetail, setMemoryDetail] = useState<Memory | null>(null);
   const [briefings, setBriefings] = useState<{ run_id: string; state: string; result: Run["result"] }[]>([]);
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authUsername, setAuthUsername] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState("");
 
   const date = params.get("date") || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" });
 
   const loadBriefings = useCallback(
-    async (targetDate: string) => {
+    async (targetDate: string, forceRefreshRun = false) => {
       try {
         const data = await api<{
           items: typeof briefings;
@@ -164,7 +202,7 @@ export default function Workspace({ section }: { section: Section }) {
         setBriefingStatus(data.status);
         setLastUpdatedAt(data.last_updated_at || null);
         const latestRun = data.items[0];
-        if (latestRun && !run) {
+        if (latestRun && (forceRefreshRun || !run)) {
           api<Run & { activities: Activity[] }>(`/v1/runs/${latestRun.run_id}`)
             .then(detail => {
               setRun(detail);
@@ -180,16 +218,21 @@ export default function Workspace({ section }: { section: Section }) {
   );
 
   const loadUserData = useCallback(() => {
+    api<UserProfile>("/v1/auth/me").then(me => setUser(me)).catch(() => setUser(null));
     Promise.allSettled([
       api<{ goal: string; domains?: DomainKey[] }>("/v1/settings"),
       api<{ items: Memory[] }>("/v1/memories"),
       api<{ items: Source[] }>("/v1/sources"),
     ]).then(([settings, saved, connected]) => {
       if (settings.status === "fulfilled") {
-        setGoal(settings.value.goal || "");
-        setDraftGoal(settings.value.goal || "");
+        const rawGoal = settings.value.goal || "";
+        setGoal(rawGoal);
+        const matched = ALL_PRESET_KEYWORDS.filter(kw => rawGoal.includes(kw));
+        setSelectedKeywords(matched);
         if (settings.value.domains && settings.value.domains.length > 0) {
           setDomains(settings.value.domains);
+        } else {
+          setDomains(["tech"]);
         }
       }
       if (saved.status === "fulfilled") setMemories(saved.value.items);
@@ -202,7 +245,6 @@ export default function Workspace({ section }: { section: Section }) {
 
   useEffect(() => {
     try {
-      localStorage.removeItem("new-brainer-token");
       pendingRequest.current = JSON.parse(sessionStorage.getItem("new-brainer-pending") || "null");
     } catch {
       /* Ignore corrupt pending state */
@@ -244,14 +286,14 @@ export default function Workspace({ section }: { section: Section }) {
       setBriefingStatus("running");
       const finished = await pollRun(started.run_id);
       if (finished.state === "failed") {
-        setNotice(finished.result.message || "데일리 브리핑 생성에 실패했습니다. 우측 에이전트 활동을 확인해 주세요.");
+        setNotice(finished.result.message || "정보 수집에 실패했습니다. 우측 에이전트 활동을 확인해 주세요.");
       }
       await Promise.all([
-        loadBriefings(date),
+        loadBriefings(date, true),
         api<{ items: Memory[] }>("/v1/memories").then(d => setMemories(d.items)),
       ]);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "데일리 브리핑 실행에 실패했습니다.");
+      setNotice(error instanceof Error ? error.message : "정보 수집 명령 실행에 실패했습니다.");
     } finally {
       setWorking(false);
     }
@@ -313,16 +355,62 @@ export default function Workspace({ section }: { section: Section }) {
     }
   }
 
+  async function handleLogin(usernameToLogin?: string) {
+    const target = (usernameToLogin || authUsername).trim();
+    if (!target) {
+      setAuthError("사용자 ID를 입력해 주세요.");
+      return;
+    }
+    setAuthLoading(true);
+    setAuthError("");
+    try {
+      const res = await api<{ user_id: string; token: string }>("/v1/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ username: target }),
+      });
+      localStorage.setItem("new-brainer-token", res.token);
+      setUser({ user_id: res.user_id, timezone: "Asia/Seoul", is_authenticated: true });
+      setShowAuthModal(false);
+      setAuthUsername("");
+      setRun(null);
+      setActivity([]);
+      setMemoryDetail(null);
+      setNotice(`'${res.user_id}' 계정으로 로그인되었습니다.`);
+      loadUserData();
+      if (section === "home") loadBriefings(date, true);
+    } catch (err: unknown) {
+      setAuthError(err instanceof Error ? err.message : "로그인에 실패했습니다.");
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleLogout() {
+    try {
+      await api("/v1/auth/logout", { method: "POST" });
+    } catch {
+      /* ignore */
+    }
+    localStorage.removeItem("new-brainer-token");
+    setUser(null);
+    setRun(null);
+    setActivity([]);
+    setMemoryDetail(null);
+    setNotice("로그아웃되었습니다. 기본 데모 세션으로 전환됩니다.");
+    loadUserData();
+    if (section === "home") loadBriefings(date, true);
+  }
+
   async function saveSettings() {
     try {
-      const nextDomains = domains.length > 0 ? domains : (["tech"] as DomainKey[]);
+      const nextGoal = selectedKeywords.join(", ");
       const res = await api<{ goal: string; domains: DomainKey[] }>("/v1/settings", {
         method: "PATCH",
-        body: JSON.stringify({ goal: draftGoal.trim(), domains: nextDomains }),
+        body: JSON.stringify({ goal: nextGoal, domains }),
       });
       setGoal(res.goal);
       setDomains(res.domains);
-      setNotice("관심 분야 및 개인 목표 설정이 저장되었습니다.");
+      setNotice("관심 분야 및 키워드 설정이 저장되었습니다.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "설정 저장에 실패했습니다.");
     }
@@ -331,11 +419,14 @@ export default function Workspace({ section }: { section: Section }) {
   function toggleDomain(key: DomainKey) {
     setDomains(prev => {
       if (prev.includes(key)) {
-        if (prev.length === 1) return prev;
         return prev.filter(d => d !== key);
       }
       return [...prev, key];
     });
+  }
+
+  function toggleKeyword(kw: string) {
+    setSelectedKeywords(prev => (prev.includes(kw) ? prev.filter(k => k !== kw) : [...prev, kw]));
   }
 
   async function toggleSource(source: Source) {
@@ -370,7 +461,10 @@ export default function Workspace({ section }: { section: Section }) {
         opener.current = document.activeElement as HTMLElement;
         setQuick("commands");
       }
-      if (event.key === "Escape") setQuick("closed");
+      if (event.key === "Escape") {
+        setQuick("closed");
+        setShowAuthModal(false);
+      }
       const dialog = document.querySelector('[role="dialog"]');
       if (dialog && event.key === "Tab") {
         const controls = Array.from(dialog.querySelectorAll<HTMLElement>("button:not(:disabled), input, a[href]"));
@@ -443,23 +537,26 @@ export default function Workspace({ section }: { section: Section }) {
   const getAgentInfo = (
     actorName: string,
   ): { status: "active" | "done" | "inactive" | "failed" | "idle"; latestReason: string } => {
+    const isRunningNow = working || run?.state === "running";
+    const isDomainActor = actorName === "tech" || actorName === "finance" || actorName === "career";
     const actorEvents = activity.filter(
       e => e.actor === actorName || (actorName === "orchestrator" && e.actor === "server"),
     );
-    if (actorEvents.length === 0) {
-      if ((actorName === "finance" || actorName === "career") && !domains.includes(actorName as DomainKey)) {
+
+    if (isDomainActor && !domains.includes(actorName as DomainKey)) {
+      if (!(isRunningNow && actorEvents.length > 0)) {
         return { status: "inactive", latestReason: "Settings에서 비활성화된 분야" };
       }
-      if (actorName === "finance" || actorName === "career") {
-        return { status: "idle", latestReason: "공식 출처 연동 대기 / 호출 대기" };
-      }
+    }
+
+    if (actorEvents.length === 0) {
       return { status: "idle", latestReason: "대기 중" };
     }
     const lastEvent = actorEvents[actorEvents.length - 1];
     if (lastEvent.outcome === "failed") {
       return { status: "failed", latestReason: lastEvent.reason };
     }
-    if (lastEvent.outcome === "started" && (working || run?.state === "running")) {
+    if (lastEvent.outcome === "started" && isRunningNow) {
       return { status: "active", latestReason: lastEvent.reason };
     }
     return { status: "done", latestReason: lastEvent.reason };
@@ -467,20 +564,30 @@ export default function Workspace({ section }: { section: Section }) {
 
   const domainAgents = [
     { key: "tech", name: "Tech", role: "SDK / GitHub" },
-    { key: "finance", name: "Finance", role: "금융 / 시장" },
+    { key: "finance", name: "Finance", role: "금융 / 공시" },
     { key: "career", name: "Career", role: "채용 / 정책" },
   ];
 
   const renderAgentCard = (key: string, name: string, role: string, compact = false) => {
     const info = getAgentInfo(key);
+    const statusLabelMap = {
+      active: "Active (실행 중)",
+      done: "Done (완료)",
+      idle: "Idle (대기)",
+      inactive: "Inactive (비활성)",
+      failed: "Failed (오류)",
+    };
     return (
-      <div key={key} className={`agent-node-card ${info.status} ${compact ? "compact" : ""}`}>
+      <div
+        key={key}
+        className={`agent-node-card ${info.status} ${compact ? "compact" : ""}`}
+        title={`${name}: ${statusLabelMap[info.status]}`}
+      >
         <div className="agent-node-top">
           <div className="agent-node-title">
-            <span className="node-dot" />
             <strong>{name}</strong>
           </div>
-          <span className={`agent-status-pill ${info.status}`}>{info.status}</span>
+          <span className={`node-dot ${info.status}`} aria-label={statusLabelMap[info.status]} />
         </div>
         <small className="agent-role-sub">{role}</small>
         <p className="agent-latest-reason" title={info.latestReason}>
@@ -493,11 +600,7 @@ export default function Workspace({ section }: { section: Section }) {
   return (
     <div className={`app-shell ${agentSidebarOpen ? "with-agent-sidebar" : ""}`}>
       {mobileNavOpen && (
-        <div
-          className="mobile-nav-backdrop"
-          onClick={() => setMobileNavOpen(false)}
-          aria-hidden="true"
-        />
+        <div className="mobile-nav-backdrop" onClick={() => setMobileNavOpen(false)} aria-hidden="true" />
       )}
       <aside className={`sidebar ${mobileNavOpen ? "mobile-open" : ""}`}>
         <div className="sidebar-top">
@@ -542,13 +645,27 @@ export default function Workspace({ section }: { section: Section }) {
             ))}
           </div>
         </div>
-        <Link
-          className={`settings-link ${section === "settings" ? "active" : ""}`}
-          href="/settings"
-          onClick={() => setMobileNavOpen(false)}
-        >
-          Settings
-        </Link>
+        <div className="sidebar-footer">
+          <Link
+            className={`settings-link ${section === "settings" ? "active" : ""}`}
+            href="/settings"
+            onClick={() => setMobileNavOpen(false)}
+          >
+            <svg
+              className="figma-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+            Settings
+          </Link>
+        </div>
       </aside>
 
       <div className="workspace">
@@ -580,6 +697,20 @@ export default function Workspace({ section }: { section: Section }) {
             >
               Agent View
             </button>
+            {user?.is_authenticated ? (
+              <div className="user-badge-group">
+                <span className="user-pill" title={`인증 계정: ${user.user_id}`}>
+                  <span className="user-id-tag">ID:</span> {user.user_id}
+                </span>
+                <button type="button" className="auth-btn logout-btn" onClick={handleLogout}>
+                  로그아웃
+                </button>
+              </div>
+            ) : (
+              <button type="button" className="auth-btn login-btn" onClick={() => setShowAuthModal(true)}>
+                로그인
+              </button>
+            )}
           </div>
         </header>
 
@@ -836,7 +967,7 @@ export default function Workspace({ section }: { section: Section }) {
               <h1>Settings</h1>
               <div className="review-card">
                 <h2>관심 분야 선택 (Domains)</h2>
-                <p>Daily Briefing과 Orchestrator가 우선 탐색할 개인 관심 분야를 선택하세요.</p>
+                <p>Briefing과 Orchestrator가 우선 탐색할 개인 관심 분야를 선택하세요. 비활성화된 분야는 우측 Agent Activity에 표시됩니다.</p>
                 <div className="domain-checkbox-grid">
                   {DOMAIN_OPTIONS.map(opt => {
                     const active = domains.includes(opt.key);
@@ -859,20 +990,39 @@ export default function Workspace({ section }: { section: Section }) {
               </div>
 
               <div className="review-card">
-                <h2>개인 목표 및 세부 관심 키워드</h2>
-                <p>선택한 분야(Tech, Finance, Career)에서 에이전트가 판단 기준으로 삼을 목표를 입력하세요.</p>
-                <input
-                  aria-label="개인 목표 및 관심 키워드"
-                  placeholder="예: Vercel AI SDK 호환성, 토스증권 주요 종목 공시, AI 프로덕트 채용 동향"
-                  value={draftGoal}
-                  onChange={e => setDraftGoal(e.target.value)}
-                />
-                <small>현재 저장된 목표: {goal || "미설정"}</small>
+                <h2>세부 관심 키워드 선택</h2>
+                <p>선택한 키워드(초록색 활성)를 기준으로 에이전트가 정보 수집과 저장 여부를 판단합니다.</p>
+                <div className="keyword-groups-wrap">
+                  {KEYWORD_GROUPS.map(group => (
+                    <div key={group.domain} className="keyword-group-row">
+                      <span className="keyword-group-title">{group.title}</span>
+                      <div className="keyword-chip-grid">
+                        {group.keywords.map(kw => {
+                          const isSelected = selectedKeywords.includes(kw);
+                          return (
+                            <button
+                              key={kw}
+                              type="button"
+                              className={`keyword-chip ${isSelected ? "selected" : ""}`}
+                              onClick={() => toggleKeyword(kw)}
+                            >
+                              <span className="keyword-chip-dot" />
+                              <span>{kw}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <small className="saved-goal-preview">
+                  저장된 관심 목표: {goal || "선택된 키워드 없음 (분야 기본 기준으로 탐색)"}
+                </small>
               </div>
 
               <div className="review-actions">
                 <button type="button" className="btn-ask-quick" onClick={saveSettings}>
-                  분야 및 목표 저장
+                  분야 및 키워드 저장
                 </button>
               </div>
             </section>
@@ -897,6 +1047,21 @@ export default function Workspace({ section }: { section: Section }) {
             >
               ×
             </button>
+          </div>
+
+          <div className="agent-legend" aria-label="에이전트 상태 범례">
+            <span>
+              <i className="legend-dot active" /> Active
+            </span>
+            <span>
+              <i className="legend-dot done" /> Done
+            </span>
+            <span>
+              <i className="legend-dot idle" /> Idle
+            </span>
+            <span>
+              <i className="legend-dot inactive" /> Off
+            </span>
           </div>
 
           {run && (
@@ -946,7 +1111,7 @@ export default function Workspace({ section }: { section: Section }) {
               ))
             ) : (
               <p className="activity-empty">
-                실행된 에이전트 기록이 없습니다. 브리핑을 생성하거나 Quick Brain에서 질의를 실행하면 각 에이전트 상태와 단계별 로그가 표시됩니다.
+                실행된 에이전트 기록이 없습니다. '정보 수집 명령'을 누르거나 Quick Brain에서 질의를 실행하면 각 에이전트 상태와 단계별 로그가 표시됩니다.
               </p>
             )}
             <div ref={activityEndRef} />
@@ -1027,12 +1192,7 @@ export default function Workspace({ section }: { section: Section }) {
                 {question.trim() && (
                   <>
                     <div className="spotlight-divider" />
-                    <button
-                      type="button"
-                      className="spotlight-row"
-                      onClick={() => research()}
-                      disabled={working}
-                    >
+                    <button type="button" className="spotlight-row" onClick={() => research()} disabled={working}>
                       <div className="spotlight-row-left">
                         <svg
                           className="spotlight-row-icon"
@@ -1110,6 +1270,68 @@ export default function Workspace({ section }: { section: Section }) {
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {showAuthModal && (
+        <div
+          className="overlay"
+          onMouseDown={e => {
+            if (e.target === e.currentTarget) setShowAuthModal(false);
+          }}
+        >
+          <div className="answer-dialog auth-dialog" role="dialog" aria-modal="true" aria-label="계정 로그인">
+            <div className="answer-head">
+              <span>계정 로그인 및 세션 전환</span>
+              <button type="button" onClick={() => setShowAuthModal(false)} aria-label="닫기">
+                ×
+              </button>
+            </div>
+            <div className="auth-modal-body">
+              <p className="auth-desc">
+                사용자 ID를 입력하여 로그인하면 해당 사용자의 관심 분야, 키워드, 수집 근거, 지식 기억 및 브리핑이 격리되어 관리됩니다.
+              </p>
+              {authError && <div className="auth-error-msg">{authError}</div>}
+              <div className="auth-input-group">
+                <label htmlFor="auth-username-input">사용자 ID (Username)</label>
+                <input
+                  id="auth-username-input"
+                  autoFocus
+                  type="text"
+                  placeholder="예: alice, developer-1, demo-user"
+                  value={authUsername}
+                  onChange={e => setAuthUsername(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === "Enter") handleLogin();
+                  }}
+                  disabled={authLoading}
+                />
+              </div>
+              <div className="auth-quick-select">
+                <small>빠른 계정 선택:</small>
+                <div className="quick-user-chips">
+                  {["demo-user", "alice", "developer-1"].map(u => (
+                    <button key={u} type="button" onClick={() => handleLogin(u)} disabled={authLoading}>
+                      {u}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="auth-modal-actions">
+                <button type="button" className="btn-cancel" onClick={() => setShowAuthModal(false)} disabled={authLoading}>
+                  취소
+                </button>
+                <button
+                  type="button"
+                  className="btn-submit"
+                  onClick={() => handleLogin()}
+                  disabled={authLoading || !authUsername.trim()}
+                >
+                  {authLoading ? "로그인 중…" : "로그인"}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

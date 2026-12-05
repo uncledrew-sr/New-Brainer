@@ -54,8 +54,3 @@ npm run dev
 - **배포 방법**: `GCP_PROJECT_ID="iceu-702" GCP_REGION="asia-northeast3" ./deploy/deploy.sh` (상세 가이드는 [deploy/README.md](deploy/README.md) 참조)
 - **검증**: 백엔드 회귀 테스트 26종(`PYTHONPATH=backend .venv/bin/pytest backend/tests/ -v`) 및 Next.js 프로덕션 빌드 통과.
 
-
-## 근거와 이력
-
-2026-12-03 기획서의 마지막 범위 결정과 사용자가 지정한 범위를 적용했다. 지정된 PRD 페이지는 조회 당시 삭제 표시와 빈 본문을 반환했다. 로컬 PRD는 읽을 수 있었던 기획서와 사용자 요청을 토대로 재구성했다. [Notion 기획서](https://app.notion.com/p/428fcbd585c881978613f080d0054df9?pvs=204) · [지정된 PRD v1.0](https://app.notion.com/p/42bfcbd585c88136b021d08e58a8ef23?pvs=204)
-# New-Brainer
