@@ -55,7 +55,7 @@ class Analysis(BaseModel):
 
 async def investigate(question: str, search: Callable, record: Callable, *, goal="", domains: list[str] | None = None, intent="research", allow_save=True, model=None, lookup=None, max_calls=12, timeout=90) -> tuple[dict, dict]:
     active_domains = domains or ["tech"]
-    model = model or os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    model = model or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     evidence, candidate, searched = {}, {}, {}
     calls = 0
     queried = set()
@@ -153,8 +153,8 @@ async def investigate(question: str, search: Callable, record: Callable, *, goal
                         final = "".join(part.text or "" for part in event.content.parts or [] if not part.thought)
             except Exception as exc:
                 err_str = str(exc)
-                if isinstance(model, str) and ("429" in err_str or "RESOURCE_EXHAUSTED" in err_str):
-                    fallback_model = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash-lite")
+                if isinstance(model, str) and ("429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "404" in err_str):
+                    fallback_model = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
                     if model != fallback_model:
                         record("orchestrator", "started", f"기본 모델 할당량 초과로 폴백 모델({fallback_model})로 재시도", None)
                         await runner.close()
