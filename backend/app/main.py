@@ -204,6 +204,7 @@ def ensure_profile(session: Session, owner: str) -> Profile:
             (f"finance-dart-{suffix}", "Open DART", "opendart.fss.or.kr", "https://opendart.fss.or.kr", bool(os.getenv("DART_API_KEY", "").strip())),
             (f"finance-finnhub-{suffix}", "Finnhub", "finnhub.io", "https://finnhub.io", bool(os.getenv("FINNHUB_API_KEY", "").strip())),
             (f"career-alio-{suffix}", "공공데이터포털 ALIO", "apis.data.go.kr", "https://job.alio.go.kr", bool(os.getenv("DATA_GO_KR_API_KEY", "").strip())),
+            (f"web-search-{suffix}", "Google Web Search", "google.com/search", "https://www.google.com", bool(os.getenv("GEMINI_API_KEY", "").strip()) or approved),
         ]
         for sid, sname, sdomain, sbase, senabled in api_sources:
             session.execute(
@@ -319,7 +320,7 @@ def execute_run(session: Session, run: Run, payload: RunRequest, profile: Profil
 
         enabled_prefixes = set()
         for s in sources:
-            for pfx in ("vercel-ai", "google-genai", "nextjs", "finance-dart", "finance-finnhub", "career-alio"):
+            for pfx in ("vercel-ai", "google-genai", "nextjs", "finance-dart", "finance-finnhub", "career-alio", "web-search"):
                 if s.id.startswith(pfx + "-"):
                     enabled_prefixes.add(pfx)
 
@@ -366,7 +367,7 @@ def execute_run(session: Session, run: Run, payload: RunRequest, profile: Profil
             parent = session.get(Run, payload.parent_run_id)
             context += "\nPrevious validated result: " + parent.result_json
             session.commit()
-        evidence_data, analysis = asyncio.run(investigate(context, lambda query: search_memories(run.owner_id, query, payload.memory_ids), lambda *event: record_activity(run.id, *event), goal=profile.goal, domains=_parse_domains(profile), intent=payload.intent.value, allow_save=profile.allow_save, lookup=approved_lookup, finance_lookup=lambda: read_finance_evidence(enabled_prefixes), career_lookup=lambda: read_career_evidence(enabled_prefixes), max_calls=28 if automatic else 30, timeout=100 if automatic else 110))
+        evidence_data, analysis = asyncio.run(investigate(context, lambda query: search_memories(run.owner_id, query, payload.memory_ids), lambda *event: record_activity(run.id, *event), goal=profile.goal, domains=_parse_domains(profile), intent=payload.intent.value, allow_save=profile.allow_save, lookup=approved_lookup, finance_lookup=lambda: read_finance_evidence(enabled_prefixes), career_lookup=lambda: read_career_evidence(enabled_prefixes), enable_web_search=("web-search" in enabled_prefixes), max_calls=28 if automatic else 30, timeout=100 if automatic else 110))
     if not evidence_data:
         session.refresh(run, with_for_update=True)
         if run.state != "running":
@@ -423,7 +424,8 @@ def persist_result(session, run, payload, profile, source, evidence_data, analys
         reason = "목표와 직접 관련된 승인 출처의 새 근거를 저장했습니다."
         memory_refs.append({"id": memory.id, "title": memory.title, "outcome": outcome, "reason": reason})
     extra_evidence_refs: list[dict[str, Any]] = []
-    if payload.intent == Intent.research and profile.allow_save and (outcome == "saved" or analysis.get("candidate")):
+    saved_extra = False
+    if payload.intent == Intent.research and profile.allow_save and not analysis.get("partial_errors") and (outcome in {"saved", "excluded"} or analysis.get("candidate")):
         for dev in analysis.get("domain_evidences", []):
             if dev.get("url") == evidence.canonical_url and dev.get("version_key") == evidence.version_key:
                 continue
@@ -435,11 +437,19 @@ def persist_result(session, run, payload, profile, source, evidence_data, analys
             extra_evidence_refs.append({"id": d_ev.id, "title": d_ev.title, "url": d_ev.canonical_url, "published_at": d_ev.published_at, "fetched_at": d_ev.fetched_at.isoformat()})
             d_mem = session.scalar(select(Memory).where(Memory.owner_id == run.owner_id, Memory.topic_key == dev["topic_key"], Memory.version_key == dev["version_key"]))
             if not d_mem:
-                d_mem = Memory(id=str(uuid.uuid4()), owner_id=run.owner_id, topic_key=dev["topic_key"], version_key=dev["version_key"], title=dev["title"], summary=dev["summary"], save_reason=f"{dev.get('domain', 'domain').title()} 분야 공식 데이터 자동 큐레이션", origin_run_id=run.id, saved_at=now())
+                is_web = dev.get("source_prefix") == "web-search"
+                save_reason = f"{dev.get('domain', 'domain').title()} 분야 실시간 웹 검색 큐레이션" if is_web else f"{dev.get('domain', 'domain').title()} 분야 공식 데이터 자동 큐레이션"
+                d_mem = Memory(id=str(uuid.uuid4()), owner_id=run.owner_id, topic_key=dev["topic_key"], version_key=dev["version_key"], title=dev["title"], summary=dev["summary"], save_reason=save_reason, origin_run_id=run.id, saved_at=now())
                 session.add(d_mem)
                 session.flush()
                 session.add(MemoryEvidence(owner_id=run.owner_id, memory_id=d_mem.id, evidence_id=d_ev.id))
                 memory_refs.append({"id": d_mem.id, "title": d_mem.title, "outcome": "saved", "reason": d_mem.save_reason})
+                saved_extra = True
+                if outcome == "excluded":
+                    memory = d_mem
+    if outcome == "excluded" and saved_extra:
+        outcome = "saved"
+        reason = "새로운 도메인 및 웹 검색 근거를 저장했습니다."
     session.add(Decision(owner_id=run.owner_id, run_id=run.id, evidence_id=evidence.id, outcome=outcome, reason=reason, memory_id=memory.id if memory and outcome == "saved" else None))
     if memory and outcome == "excluded":
         memory_refs.append({"id": memory.id, "title": memory.title})
@@ -452,7 +462,7 @@ def persist_result(session, run, payload, profile, source, evidence_data, analys
     if not analysis.get("partial_errors"):
         source.last_error = None
     if "fact_refs" in analysis:
-        analysis = {**analysis, "fact_refs": [[evidence.id if ref in {"official-tech", "official-finance", "official-career"} else ref for ref in refs] for refs in analysis["fact_refs"]]}
+        analysis = {**analysis, "fact_refs": [[evidence.id if ref in {"official-tech", "official-finance", "official-career", "web-search"} else ref for ref in refs] for refs in analysis["fact_refs"]]}
     result = {**analysis, "schema_version": 1, "observation": observation, "intent": payload.intent.value, "decision": outcome, "decision_reason": reason, "sample": sample}
     run.state = "partial" if analysis.get("partial_errors") else "succeeded"
     run.ended_at = now()

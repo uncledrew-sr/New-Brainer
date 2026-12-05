@@ -80,3 +80,84 @@ def test_orchestrator_routes_with_installed_adk():
     intent = asyncio.run(choose_intent("Find my saved SDK decision", lambda *e: events.append(e), model=RoutingModel(model="offline")))
     assert intent == "recall"
     assert [e[1] for e in events] == ["started", "returned"]
+
+
+class DomainWebSearchModel(BaseLlm):
+    async def generate_content_async(self, llm_request, stream=False):
+        tools = llm_request.tools_dict
+        responses = [p.function_response.name for c in llm_request.contents for p in c.parts or [] if p.function_response]
+        if "tech" in tools:
+            if "tech" not in responses:
+                yield LlmResponse(content=types.Content(role="model", parts=[types.Part(function_call=types.FunctionCall(name="tech", args={"request": "Search tech API and web"}))]))
+                return
+            if "analyst" not in responses:
+                yield LlmResponse(content=types.Content(role="model", parts=[types.Part(function_call=types.FunctionCall(name="analyst", args={"request": "Assess tech evidence"}))]))
+                return
+            result = {
+                "facts": ["Official SDK change", "Latest AI web trend"],
+                "fact_refs": [["official-tech"], ["official-tech"]],
+                "analysis": "Observed official and web trend",
+                "relevance": "Goal aligned",
+                "recommendation": "Monitor updates",
+                "trade_offs": [],
+                "uncertainties": ["Web source verification"],
+                "assessment": {"outcome": "candidate", "reason": "New tech and web finding", "memory_ids": []},
+            }
+            yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=json.dumps(result))]))
+            return
+        if "search_sources" in tools:
+            if "search_sources" not in responses:
+                yield LlmResponse(content=types.Content(role="model", parts=[types.Part(function_call=types.FunctionCall(name="search_sources", args={"scope": "changes", "target": "vercel-ai"}))]))
+                return
+            if "search_web" in tools and "search_web" not in responses:
+                yield LlmResponse(content=types.Content(role="model", parts=[types.Part(function_call=types.FunctionCall(name="search_web", args={"query": "Vercel AI SDK", "domain": "tech"}))]))
+                return
+            yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text="Tech API and web search complete")]))
+            return
+        if "curator" in tools and "curator" not in responses:
+            yield LlmResponse(content=types.Content(role="model", parts=[types.Part(function_call=types.FunctionCall(name="curator", args={"request": "Check memory"}))]))
+            return
+        if "search_brain" in tools:
+            if "search_brain" not in responses:
+                yield LlmResponse(content=types.Content(role="model", parts=[types.Part(function_call=types.FunctionCall(name="search_brain", args={"query": "AI"}))]))
+                return
+            if "save_candidate" in tools and "save_candidate" not in responses:
+                yield LlmResponse(content=types.Content(role="model", parts=[types.Part(function_call=types.FunctionCall(name="save_candidate", args={"reason": "New tech and web trend"}))]))
+                return
+        yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=json.dumps({"outcome": "candidate", "reason": "New tech and web trend", "memory_ids": []}))]))
+
+
+def test_domain_agent_supports_api_and_web_search():
+    events = []
+    evidence, result = asyncio.run(
+        investigate(
+            "Latest AI SDK news",
+            lambda q: [],
+            lambda *e: events.append(e),
+            model=DomainWebSearchModel(model="offline"),
+            lookup=lambda scope="changes", target="vercel-ai": {"title": "Official", "url": "https://github.com/vercel/ai", "version_key": "test", "summary": "Official change"},
+            web_lookup=lambda q, d: {"title": f"Web ({d}): AI News", "url": "https://example.org/ai-news", "version_key": "web:1", "topic_key": f"web/{d}/1", "summary": "Latest AI web trend"},
+            enable_web_search=True,
+        )
+    )
+    assert evidence["url"] == "https://github.com/vercel/ai"
+    assert any(d["source_prefix"] == "web-search" and d["url"] == "https://example.org/ai-news" for d in result["domain_evidences"])
+    assert result["candidate"]["reason"] == "New tech and web trend"
+    assert any(e[0] == "tech" and e[3] == "search_web" for e in events if e[1] == "started")
+    assert not any(e[3] == "web_search" for e in events)
+
+
+def test_web_search_disabled_excludes_search_web_tool():
+    events = []
+    _, result = asyncio.run(
+        investigate(
+            "SDK change",
+            lambda q: [],
+            lambda *e: events.append(e),
+            model=ScriptedModel(model="offline"),
+            lookup=lambda: {"title": "Official", "url": "https://github.com/vercel/ai", "version_key": "test", "summary": "Official change"},
+            enable_web_search=False,
+        )
+    )
+    assert result["candidate"]["reason"]
+    assert not any(e[3] == "search_web" for e in events)

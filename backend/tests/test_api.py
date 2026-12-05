@@ -221,3 +221,19 @@ def test_scheduler_briefing_auth_and_idempotency(monkeypatch):
     assert second.json()["run_id"] == run_id
 
 
+def test_web_search_source_registered_and_toggleable(monkeypatch):
+    monkeypatch.setenv("AGENT_MODE", "live")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    user = {"X-Demo-User": "web-source-owner"}
+    res = client.get("/v1/sources", headers=user)
+    assert res.status_code == 200
+    items = res.json()["items"]
+    web_src = next((s for s in items if s["id"].startswith("web-search-")), None)
+    assert web_src is not None
+    assert web_src["name"] == "Google Web Search"
+    assert web_src["enabled"] is True
+    toggled = client.patch(f"/v1/sources/{web_src['id']}", headers=user, json={"enabled": False})
+    assert toggled.status_code == 200
+    assert toggled.json()["enabled"] is False
+
+

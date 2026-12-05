@@ -29,7 +29,7 @@
 | `GET /v1/memories?q=...` | 선택 검색어 | 소유자의 저장 지식 목록(`id`, `title`, `summary`, `category`, `save_reason`, `saved_at`, `origin_run_id`) |
 | `GET /v1/memories/{id}` | 기억 ID | 기억 상세 및 연결된 근거(`evidence`) 목록 |
 | `DELETE /v1/memories/{id}` | 기억 ID | 기억 및 근거 연결 삭제 |
-| `GET /v1/sources` | 없음 | 소유자의 6개 검증 출처 목록(`id`, `name`, `domain`, `rights_state`, `enabled`, `last_success_at`, `last_error`) |
+| `GET /v1/sources` | 없음 | 소유자의 7개 검증 출처 목록(`id`, `name`, `domain`, `rights_state`, `enabled`, `last_success_at`, `last_error`) |
 | `PATCH /v1/sources/{id}` | `enabled` | 검증된 출처 활성화/비활성화 토글 |
 | `GET /v1/settings` | 없음 | `goal`, `domains`, `allow_save`, `timezone` 반환 |
 | `PATCH /v1/settings` | `goal`, `domains`, `allow_save` 중 변경 필드 | 사용자 관심 분야 및 키워드 목표 갱신 |

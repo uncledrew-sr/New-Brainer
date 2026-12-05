@@ -34,7 +34,7 @@
 - 긴 URL은 `overflow-wrap: anywhere`로 카드 경계 내부에 줄바꿈 처리한다.
 
 ### 3. Sources (`/sources`)
-- API별 1:1 분리된 6개 검증 출처 카드(`Vercel AI SDK`, `Google GenAI SDK`, `Next.js`, `Open DART`, `Finnhub`, `공공데이터포털 ALIO`)를 표시한다.
+- 출처별 1:1 분리된 7개 검증 출처 카드(`Vercel AI SDK`, `Google GenAI SDK`, `Next.js`, `Open DART`, `Finnhub`, `공공데이터포털 ALIO`, `Google Web Search`)를 표시한다.
 - 각 카드는 도메인, 상태(`Active · Verified` / `Inactive · Unverified`), `Last checked` 시각, `Enable` / `Disable` 버튼을 제공한다.
 
 ### 4. Settings (`/settings`)
@@ -48,7 +48,7 @@
 - Google 로그인 모달: Google Identity Services 버튼을 `#131314` 배경의 캡슐형 컨테이너(`.google-btn-host`, `border-radius: 999px; overflow: hidden`)로 감싸 다크 모달과 이질감 없이 렌더링한다.
 
 ### 6. Agent Activity 우측 패널
-- 상단 파이프라인: `Orchestrator` -> `Tech | Finance | Career` -> `Intelligence Analyst` -> `Knowledge Curator` 계층 카드 및 상태 점(활성 초록색, 실패 빨간색, 비활성/대기 회색).
+- 상단 파이프라인: `Orchestrator` -> `Tech | Finance | Career` -> `Intelligence Analyst` -> `Knowledge Curator` 계층 카드 및 상태 점(활성 초록색, 실패 빨간색, 비활성/대기 회색). 각 도메인 에이전트의 공식 API 및 `search_web` 도구 호출은 해당 도메인 노드 하위의 실행 로그에 표시된다.
 - 하단 실행 로그: `seq`, `actor`, `tool`, `outcome`, `reason` 실시간 스트림 표시.
 
 ## 색상 팔레트
