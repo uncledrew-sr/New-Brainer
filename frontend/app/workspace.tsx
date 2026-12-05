@@ -433,14 +433,30 @@ export default function Workspace({ section }: { section: Section }) {
     return { status: "done", latestReason: lastEvent.reason };
   };
 
-  const agentDefs = [
-    { key: "orchestrator", name: "Orchestrator", role: "자율 판단 및 분야 위임" },
-    { key: "tech", name: "Tech", role: "공식 SDK / GitHub" },
-    { key: "finance", name: "Finance", role: "금융 / 시장 동향" },
+  const domainAgents = [
+    { key: "tech", name: "Tech", role: "SDK / GitHub" },
+    { key: "finance", name: "Finance", role: "금융 / 시장" },
     { key: "career", name: "Career", role: "채용 / 정책" },
-    { key: "analyst", name: "Analyst", role: "사실·트레이드오프 분석" },
-    { key: "curator", name: "Curator", role: "중복 검증 및 저장" },
   ];
+
+  const renderAgentCard = (key: string, name: string, role: string, compact = false) => {
+    const info = getAgentInfo(key);
+    return (
+      <div key={key} className={`agent-node-card ${info.status} ${compact ? "compact" : ""}`}>
+        <div className="agent-node-top">
+          <div className="agent-node-title">
+            <span className="node-dot" />
+            <strong>{name}</strong>
+          </div>
+          <span className={`agent-status-pill ${info.status}`}>{info.status}</span>
+        </div>
+        <small className="agent-role-sub">{role}</small>
+        <p className="agent-latest-reason" title={info.latestReason}>
+          {info.latestReason}
+        </p>
+      </div>
+    );
+  };
 
   return (
     <div className={`app-shell ${agentSidebarOpen ? "with-agent-sidebar" : ""}`}>
@@ -824,25 +840,23 @@ export default function Workspace({ section }: { section: Section }) {
           )}
 
           <div className="agent-pipeline-box detailed">
-            {agentDefs.map((ag, idx) => {
-              const info = getAgentInfo(ag.key);
-              return (
-                <div key={ag.key} className="agent-card-wrapper">
-                  <div className={`agent-node-card ${info.status}`}>
-                    <div className="agent-node-top">
-                      <div className="agent-node-title">
-                        <span className="node-dot" />
-                        <strong>{ag.name}</strong>
-                      </div>
-                      <span className={`agent-status-pill ${info.status}`}>{info.status}</span>
-                    </div>
-                    <small className="agent-role-sub">{ag.role}</small>
-                    <p className="agent-latest-reason">{info.latestReason}</p>
-                  </div>
-                  {idx < agentDefs.length - 1 && <div className="pipeline-connector">↓</div>}
-                </div>
-              );
-            })}
+            {renderAgentCard("orchestrator", "Orchestrator", "자율 판단 및 분야별 병렬 위임")}
+            <div className="pipeline-branch-lines" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+            <div className="pipeline-domain-grid">
+              {domainAgents.map(ag => renderAgentCard(ag.key, ag.name, ag.role, true))}
+            </div>
+            <div className="pipeline-merge-lines" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+            {renderAgentCard("analyst", "Intelligence Analyst", "수집 근거 종합 및 사실·트레이드오프 분석")}
+            <div className="pipeline-connector">↓</div>
+            {renderAgentCard("curator", "Knowledge Curator", "중복 검증 및 Second Brain 저장 판단")}
           </div>
 
           <div className="agent-stream-title">

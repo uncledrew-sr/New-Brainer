@@ -283,7 +283,7 @@ button, input, textarea { font: inherit; }
    Right Agent Activity Sidebar & Real-time Pipeline
    ========================================================================== */
 .agent-sidebar {
-  width: 320px;
+  width: 360px;
   flex-shrink: 0;
   height: 100vh;
   position: sticky;
@@ -761,10 +761,78 @@ button, input, textarea { font: inherit; }
 
 .agent-pipeline-box.detailed {
   align-items: stretch;
+  gap: 6px;
+  padding: 12px;
+  max-height: none;
+  overflow: visible;
+}
+.pipeline-domain-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+.pipeline-branch-lines,
+.pipeline-merge-lines {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  height: 12px;
+  width: 100%;
+  position: relative;
+}
+.pipeline-branch-lines::before,
+.pipeline-merge-lines::before {
+  content: "";
+  position: absolute;
+  left: 16.66%;
+  right: 16.66%;
+  height: 1px;
+  background: var(--border);
+}
+.pipeline-branch-lines::before {
+  top: 50%;
+}
+.pipeline-merge-lines::before {
+  top: 50%;
+}
+.pipeline-branch-lines span,
+.pipeline-merge-lines span {
+  position: relative;
+  height: 100%;
+}
+.pipeline-branch-lines span::after,
+.pipeline-merge-lines span::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  width: 1px;
+  background: var(--border);
+}
+.pipeline-branch-lines span::after {
+  top: 50%;
+  bottom: 0;
+}
+.pipeline-branch-lines span:nth-child(2)::after {
+  top: 0;
+  bottom: 0;
+}
+.pipeline-merge-lines span::after {
+  top: 0;
+  bottom: 50%;
+}
+.pipeline-merge-lines span:nth-child(2)::after {
+  top: 0;
+  bottom: 0;
+}
+.agent-node-card.compact {
+  padding: 7px 8px;
+}
+.agent-node-card.compact .agent-node-title {
+  font-size: 11px;
   gap: 4px;
-  padding: 10px;
-  max-height: 390px;
-  overflow-y: auto;
+}
+.agent-node-card.compact .agent-status-pill {
+  font-size: 9px;
 }
 .agent-card-wrapper {
   display: flex;
