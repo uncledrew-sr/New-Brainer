@@ -4,7 +4,7 @@ const backend = process.env.API_URL || "http://127.0.0.1:8000";
 async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
   const pathname = `/${path.join("/")}`;
-  if (!/^\/v1\/(runs(?:\/[\w-]+(?:\/retry-save)?)?|memories(?:\/[\w-]+)?|sources(?:\/[\w-]+)?|settings|briefings|auth\/(?:login|logout|me))$/.test(pathname)) {
+  if (!/^\/v1\/(runs(?:\/[\w-]+(?:\/retry-save)?)?|memories(?:\/[\w-]+)?|sources(?:\/[\w-]+)?|settings|briefings(?:\/run)?|auth\/(?:login|logout|me))$/.test(pathname)) {
     return Response.json({ message: "Unknown API path" }, { status: 404 });
   }
   const target = new URL(pathname + request.nextUrl.search, backend);
@@ -16,8 +16,8 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     if (auth) forwardHeaders["authorization"] = auth;
     const idempotency = request.headers.get("idempotency-key");
     if (idempotency) forwardHeaders["idempotency-key"] = idempotency;
-    const demoUser = request.headers.get("x-demo-user") || process.env.DEMO_USER;
-    if (demoUser) forwardHeaders["x-demo-user"] = demoUser;
+    const demoUser = process.env.DEMO_USER || "demo-user";
+    forwardHeaders["x-demo-user"] = demoUser;
 
     const response = await fetch(target, {
       method: request.method,

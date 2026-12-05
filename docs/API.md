@@ -12,7 +12,7 @@ POST /v1/runs는 question을 받고 goal을 호환 별칭으로 지원한다. �
 
 브리핑은 KST 반개구간을 사용하고 status를 not_run, running, changes, no_change, partial, insufficient, failed로 구분한다. observation은 first_observation, changed, no_change다. 변화 관측은 저장 허용 여부와 독립적이다. sample 실행은 실제 브리핑 집계에서 제외한다. 기존 items 계약을 유지한다.
 
-개발 사용자 헤더는 ALLOW_DEMO_AUTH=true에서만 허용한다. 일반 모드에는 실제 로그인 연결이 필요하다. 실행 큐와 SSE는 이번 구현에 포함하지 않는다.
+개발 사용자 헤더는 ALLOW_DEMO_AUTH=true에서만 허용한다. MVP 단계에서는 로그인 UI를 제외하고 프런트엔드 프록시가 `X-Demo-User: demo-user`로 고정 호출한다. 실행 큐와 SSE는 이번 구현에 포함하지 않는다.
 
 ## 2026-12-04 실행 연결
 

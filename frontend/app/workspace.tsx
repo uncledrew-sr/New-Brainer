@@ -50,18 +50,11 @@ type Activity = {
   reason: string;
   occurred_at?: string;
 };
-type UserProfile = {
-  user_id: string;
-  timezone: string;
-  is_authenticated?: boolean;
-};
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = typeof window !== "undefined" ? localStorage.getItem("new-brainer-token") : null;
   const headers = new Headers(init?.headers);
   if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  if (token && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${token}`);
-  const response = await fetch(`/api${path}`, { ...init, headers, credentials: "include" });
+  const response = await fetch(`/api${path}`, { ...init, headers });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     if (data.detail?.run_id && (path.startsWith("/v1/runs") || path.startsWith("/v1/briefings/run"))) {
@@ -115,11 +108,6 @@ export default function Workspace({ section }: { section: Section }) {
   const [briefingStatus, setBriefingStatus] = useState("not_run");
   const [memoryDetail, setMemoryDetail] = useState<Memory | null>(null);
   const [briefings, setBriefings] = useState<{ run_id: string; state: string; result: Run["result"] }[]>([]);
-  const [user, setUser] = useState<UserProfile | null>(null);
-  const [showAuthModal, setShowAuthModal] = useState(false);
-  const [authUsername, setAuthUsername] = useState("");
-  const [authLoading, setAuthLoading] = useState(false);
-  const [authError, setAuthError] = useState("");
 
   const date = params.get("date") || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" });
 
@@ -145,7 +133,6 @@ export default function Workspace({ section }: { section: Section }) {
   }, [run]);
 
   const loadUserData = useCallback(() => {
-    api<UserProfile>("/v1/auth/me").then(me => setUser(me)).catch(() => setUser(null));
     Promise.allSettled([
       api<{ items: Memory[] }>("/v1/memories"),
       api<{ items: Source[] }>("/v1/sources"),
@@ -160,6 +147,7 @@ export default function Workspace({ section }: { section: Section }) {
 
   useEffect(() => {
     try {
+      localStorage.removeItem("new-brainer-token");
       pendingRequest.current = JSON.parse(sessionStorage.getItem("new-brainer-pending") || "null");
     } catch {
       /* Ignore corrupt pending state */
@@ -269,46 +257,6 @@ export default function Workspace({ section }: { section: Section }) {
     } finally {
       setWorking(false);
     }
-  }
-
-  async function handleLogin(usernameToLogin?: string) {
-    const target = (usernameToLogin || authUsername).trim();
-    if (!target) {
-      setAuthError("사용자 ID를 입력해 주세요.");
-      return;
-    }
-    setAuthLoading(true);
-    setAuthError("");
-    try {
-      const res = await api<{ user_id: string; token: string }>("/v1/auth/login", {
-        method: "POST",
-        body: JSON.stringify({ username: target }),
-      });
-      localStorage.setItem("new-brainer-token", res.token);
-      setUser({ user_id: res.user_id, timezone: "Asia/Seoul", is_authenticated: true });
-      setShowAuthModal(false);
-      setAuthUsername("");
-      setNotice(`'${res.user_id}' 계정으로 로그인되었습니다.`);
-      loadUserData();
-      if (section === "home") loadBriefings(date);
-    } catch (err: unknown) {
-      setAuthError(err instanceof Error ? err.message : "로그인에 실패했습니다.");
-    } finally {
-      setAuthLoading(false);
-    }
-  }
-
-  async function handleLogout() {
-    try {
-      await api("/v1/auth/logout", { method: "POST" });
-    } catch {
-      /* ignore */
-    }
-    localStorage.removeItem("new-brainer-token");
-    setUser(null);
-    setNotice("로그아웃되었습니다.");
-    loadUserData();
-    if (section === "home") loadBriefings(date);
   }
 
   async function toggleSource(source: Source) {
@@ -502,20 +450,6 @@ export default function Workspace({ section }: { section: Section }) {
             >
               Agent View
             </button>
-            {user?.is_authenticated ? (
-              <div className="user-badge-group">
-                <span className="user-pill" title={`인증 계정: ${user.user_id}`}>
-                  <span className="user-id-tag">ID:</span> {user.user_id}
-                </span>
-                <button className="auth-btn logout-btn" onClick={handleLogout}>
-                  로그아웃
-                </button>
-              </div>
-            ) : (
-              <button className="auth-btn login-btn" onClick={() => setShowAuthModal(true)}>
-                로그인
-              </button>
-            )}
           </div>
         </header>
 
@@ -1028,66 +962,6 @@ export default function Workspace({ section }: { section: Section }) {
         </div>
       )}
 
-      {showAuthModal && (
-        <div
-          className="overlay"
-          onMouseDown={e => {
-            if (e.target === e.currentTarget) setShowAuthModal(false);
-          }}
-        >
-          <div className="answer-dialog auth-dialog" role="dialog" aria-modal="true" aria-label="계정 로그인">
-            <div className="answer-head">
-              <span>계정 로그인 및 세션 전환</span>
-              <button onClick={() => setShowAuthModal(false)} aria-label="닫기">
-                ×
-              </button>
-            </div>
-            <div className="auth-modal-body">
-              <p className="auth-desc">
-                사용자 ID를 입력하여 로그인하면 해당 사용자의 수집 근거, 지식 기억 및 브리핑이 격리되어 관리됩니다.
-              </p>
-              {authError && <div className="auth-error-msg">{authError}</div>}
-              <div className="auth-input-group">
-                <label htmlFor="auth-username-input">사용자 ID (Username)</label>
-                <input
-                  id="auth-username-input"
-                  autoFocus
-                  type="text"
-                  placeholder="예: alice, smoke-user, developer-1"
-                  value={authUsername}
-                  onChange={e => setAuthUsername(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === "Enter") handleLogin();
-                  }}
-                  disabled={authLoading}
-                />
-              </div>
-              <div className="auth-quick-select">
-                <small>빠른 계정 선택:</small>
-                <div className="quick-user-chips">
-                  {["smoke-user", "alice", "demo-user"].map(u => (
-                    <button key={u} type="button" onClick={() => handleLogin(u)} disabled={authLoading}>
-                      {u}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="auth-modal-actions">
-                <button className="btn-cancel" onClick={() => setShowAuthModal(false)} disabled={authLoading}>
-                  취소
-                </button>
-                <button
-                  className="btn-submit"
-                  onClick={() => handleLogin()}
-                  disabled={authLoading || !authUsername.trim()}
-                >
-                  {authLoading ? "로그인 중…" : "로그인"}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
