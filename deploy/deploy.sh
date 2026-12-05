@@ -99,6 +99,7 @@ gcloud run deploy new-brainer-backend \
   --region="${REGION}" \
   --platform=managed \
   --allow-unauthenticated \
+  --no-cpu-throttling \
   --port=8080 \
   --set-env-vars="${BACKEND_ENV_VARS}" \
   "${BACKEND_EXTRA_ARGS[@]}"
